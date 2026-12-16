@@ -35,7 +35,6 @@ import org.springframework.web.bind.annotation.RestController;
 import com.bezkoder.spring.data.jpa.pagingsorting.model.Infraccione;
 
 import com.bezkoder.spring.data.jpa.pagingsorting.repository.InfracionesRepository;
-import com.bezkoder.spring.data.jpa.pagingsorting.security.service.UserDetailsImpl;
 
 
 @RestController

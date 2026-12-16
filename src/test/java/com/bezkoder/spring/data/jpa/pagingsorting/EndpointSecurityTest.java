@@ -3,8 +3,6 @@ package com.bezkoder.spring.data.jpa.pagingsorting;
 import com.bezkoder.spring.data.jpa.pagingsorting.model.*;
 import com.bezkoder.spring.data.jpa.pagingsorting.repository.*;
 import com.bezkoder.spring.data.jpa.pagingsorting.security.WebSecurityConfig;
-import com.bezkoder.spring.data.jpa.pagingsorting.security.jwt.*;
-import com.bezkoder.spring.data.jpa.pagingsorting.security.service.*;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -14,34 +12,24 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import javax.sql.DataSource;
 import java.util.*;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest
-@org.springframework.test.context.ContextConfiguration(initializers = EndpointSecurityTest.SyntheticKey.class)
-@Import({WebSecurityConfig.class, AuthEntryPointJwt.class, JwtUtils.class})
+@WebMvcTest(properties = {"app.google.client-id=mock", "app.google.client-secret=${random.uuid}",
+        "app.public-url=https://localhost"})
+@Import(WebSecurityConfig.class)
 class EndpointSecurityTest {
-    static class SyntheticKey implements org.springframework.context.ApplicationContextInitializer<org.springframework.context.ConfigurableApplicationContext> {
-        public void initialize(org.springframework.context.ConfigurableApplicationContext context) {
-            byte[] key = new byte[64];
-            new java.security.SecureRandom().nextBytes(key);
-            org.springframework.boot.test.util.TestPropertyValues.of("JWT_SECRET=" + Base64.getEncoder().encodeToString(key)).applyTo(context);
-        }
-    }
-
+    @MockitoBean com.bezkoder.spring.data.jpa.pagingsorting.security.LocalAccess users;
     @Autowired MockMvc mvc;
-    @Autowired PasswordEncoder encoder;
     @Autowired ObjectMapper json;
-    @MockitoBean UserDetailsServiceImpl users;
     @MockitoBean InfracionesRepository cases;
     @MockitoBean EntregaRepository deliveries;
     @MockitoBean PagosCuotasRepository payments;
@@ -64,12 +52,12 @@ class EndpointSecurityTest {
         String valid = "{\"id\":1,\"convenio\":{\"cant_cuotas\":1,\"cuotas\":[{}]}}";
         for (String payload : Arrays.asList(valid.replace("{}", "{\"id\":8}"),
                 valid.replace("[{}]", "[],\"id\":4"), valid.replace("1,", "2,"))) {
-            mvc.perform(post("/api/infraciones/1/convenio").with(user("a").roles("ADMIN"))
+            mvc.perform(post("/api/infraciones/1/convenio").with(csrf()).with(user("a").roles("ADMIN"))
                     .contentType("application/json").content(payload)).andExpect(status().isBadRequest());
         }
         verify(cases, never()).save(any());
         when(cases.save(item)).thenReturn(item);
-        mvc.perform(post("/api/infraciones/1/convenio").with(user("a").roles("ADMIN"))
+        mvc.perform(post("/api/infraciones/1/convenio").with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content(valid)).andExpect(status().isCreated());
         verify(cases).save(item);
     }
@@ -94,7 +82,7 @@ class EndpointSecurityTest {
         mvc.perform(get("/api/test/all")).andExpect(status().isOk()).andExpect(content().string("Public Content."));
         mvc.perform(post("/api/auth/signup").contentType("application/json").content("{\"role\":[\"admin\"]}"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/auth/signup").with(user("a").roles("ADMIN")))
+        mvc.perform(post("/api/auth/signup").with(csrf()).with(user("a").roles("ADMIN")))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/tutorials").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
         mvc.perform(get("/api/dashboard").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
@@ -102,18 +90,13 @@ class EndpointSecurityTest {
     }
 
     @Test
-    void existingUserReceivesOnlyServerRolesAndBearerReloadsPermissions() throws Exception {
-        String input = UUID.randomUUID().toString();
-        when(users.loadUserByUsername("demo")).thenReturn(new UserDetailsImpl(1L, "demo", "demo@example.invalid",
-                encoder.encode(input), Collections.singletonList(new SimpleGrantedAuthority("ROLE_USER"))));
-        String body = mvc.perform(post("/api/auth/signin").contentType("application/json")
-                .content("{\"username\":\"demo\",\"password\":\"" + input + "\",\"role\":[\"admin\"]}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("ROLE_USER"))
-                .andReturn().getResponse().getContentAsString();
-        String bearer = "Bearer " + json.readTree(body).get("accessToken").asString();
-        mvc.perform(get("/api/test/user").header("Authorization", bearer)).andExpect(status().isOk());
-        mvc.perform(get("/api/entregas").header("Authorization", bearer)).andExpect(status().isForbidden());
+    void passwordAndBearerAreRetired() throws Exception {
+        mvc.perform(post("/api/auth/signin").with(csrf())).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/entregas").header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/infraciones").with(user("a").roles("ADMIN")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(cases);
     }
 
     @ParameterizedTest
@@ -125,7 +108,7 @@ class EndpointSecurityTest {
         String path = "/api" + parts[1];
         mvc.perform(request(method, path)).andExpect(status().isUnauthorized());
         for (String role : Arrays.asList("USER", "PRENSA", "MODERATOR")) {
-            mvc.perform(request(method, path).with(user("demo").roles(role))).andExpect(status().isForbidden());
+            mvc.perform(request(method, path).with(csrf()).with(user("demo").roles(role))).andExpect(status().isForbidden());
         }
         verifyNoInteractions(cases, deliveries);
     }
@@ -199,16 +182,16 @@ class EndpointSecurityTest {
         String valid = "{\"id\":1,\"convenio\":{\"id\":2,\"cuotas\":[{\"id\":3,\"estado\":true}]}}";
         for (String payload : Arrays.asList(valid.replace("2", "5"), valid.replace("3", "4"),
                 valid.replace("[{", "[{\"id\":3},{"), "{}")) {
-            mvc.perform(put("/api/infraciones/1").with(user("a").roles("ADMIN"))
+            mvc.perform(put("/api/infraciones/1").with(csrf()).with(user("a").roles("ADMIN"))
                     .contentType("application/json").content(payload)).andExpect(status().isForbidden());
         }
-        mvc.perform(put("/api/infraciones/1").with(user("a").roles("ADMIN"))
+        mvc.perform(put("/api/infraciones/1").with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content(valid.replace("1", "9"))).andExpect(status().isBadRequest());
-        mvc.perform(put("/api/infraciones/1/entrega").with(user("a").roles("ADMIN"))
+        mvc.perform(put("/api/infraciones/1/entrega").with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content("{\"entregaIds\":[41]}")).andExpect(status().isNotFound());
         verify(cases, never()).save(any());
         when(cases.save(item)).thenReturn(item);
-        mvc.perform(put("/api/infraciones/1").with(user("a").roles("ADMIN"))
+        mvc.perform(put("/api/infraciones/1").with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content(valid)).andExpect(status().isOk());
         verify(cases).save(item);
     }

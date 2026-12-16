@@ -17,7 +17,9 @@ settings = {
     "spring.datasource.url": "DB_URL",
     "spring.datasource.username": "DB_USERNAME",
     "spring.datasource.password": "DB_PASSWORD",
-    "bezkoder.app.jwtSecret": "JWT_SECRET",
+    "app.google.client-id": "GOOGLE_CLIENT_ID",
+    "app.google.client-secret": "GOOGLE_CLIENT_SECRET",
+    "app.public-url": "PUBLIC_URL",
 }
 markers = [os.environ[key].encode() for key in settings.values() if os.environ.get(key)]
 with ZipFile(jars[0]) as jar:
@@ -29,6 +31,9 @@ with ZipFile(jars[0]) as jar:
         check(values == ["${" + env + "}"], "Expected external configuration for " + name)
     check(prefix + "reports/logo.png" in jar.namelist(), "Missing logo")
     for name in jar.namelist():
+        if name.endswith("/"):
+            continue
+        check("jjwt-" not in name and "/security/jwt/" not in name, "Legacy authentication packaged")
         check(not name.endswith(".jasper"), "Legacy serialized report in JAR")
         check(not re.search(r"(?i)(^|/)(\.env[^/]*|[^/]*\.(p12|pem|key|jks|pfx|keystore|log))$", name),
               "Private file in application package")

@@ -1,86 +1,78 @@
 package com.bezkoder.spring.data.jpa.pagingsorting.security;
 
-import com.bezkoder.spring.data.jpa.pagingsorting.security.jwt.AuthEntryPointJwt;
-import com.bezkoder.spring.data.jpa.pagingsorting.security.jwt.AuthTokenFilter;
-import com.bezkoder.spring.data.jpa.pagingsorting.security.service.UserDetailsServiceImpl;
-import org.springframework.security.authentication.ProviderManager;
+import java.net.URI;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.oauth2.client.CommonOAuth2Provider;
+import org.springframework.security.oauth2.client.registration.*;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.http.HttpMethod;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import java.util.Arrays;
-
-
+import org.springframework.security.web.context.NullSecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
 public class WebSecurityConfig {
     @Bean
-    public AuthTokenFilter authenticationJwtTokenFilter() {
-        return new AuthTokenFilter();
+    public ClientRegistrationRepository registrations(
+            @Value("${app.google.client-id}") String id, @Value("${app.google.client-secret}") String secret,
+            @Value("${app.public-url}") URI origin, @Value("${server.servlet.session.cookie.secure}") boolean secure) {
+        boolean local = "localhost".equals(origin.getHost()) || "127.0.0.1".equals(origin.getHost());
+        if (id.isBlank() || secret.isBlank()) throw new IllegalStateException("Missing Google configuration");
+        if (origin.getHost() == null || origin.getUserInfo() != null || !origin.getPath().isEmpty()
+                || origin.getQuery() != null || origin.getFragment() != null
+                || !("https".equals(origin.getScheme()) && secure || local && "http".equals(origin.getScheme()))) {
+            throw new IllegalStateException("Expected HTTPS origin and secure cookie outside loopback");
+        }
+        var google = CommonOAuth2Provider.GOOGLE.getBuilder("google")
+                .clientId(id).clientSecret(secret).scope("openid", "email", "profile")
+                .issuerUri("https://accounts.google.com")
+                .redirectUri(origin + "/login/oauth2/code/google").build();
+        return new InMemoryClientRegistrationRepository(google);
     }
 
     @Bean
-    public AuthenticationManager authenticationManager(UserDetailsServiceImpl users, PasswordEncoder encoder) {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users);
-        provider.setPasswordEncoder(encoder);
-        return new ProviderManager(provider);
-    }
-
-	@Bean
-	public PasswordEncoder passwordEncoder() {
-		return new BCryptPasswordEncoder();
-	}
-
-    @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.asList(
-                "http://localhost:5173",
-                "http://localhost:3000",
-                "https://juzgado2.areco.gob.ar",
-                "https://apijuzgado2.areco.ar",
-                "https://test.juzgado2.areco.ar",
-                "https://www.test.juzgado2.areco.ar"
-
-        ));
-        configuration.setAllowedMethods(Arrays.asList(
-                "GET", "POST", "PUT", "DELETE", "OPTIONS"
-        ));
-        configuration.setAllowedHeaders(Arrays.asList("*"));
-        configuration.setAllowCredentials(true);
-
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
-        return source;
-    }
-
-    @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, AuthEntryPointJwt unauthorizedHandler,
-                                                   AuthTokenFilter jwtFilter) throws Exception {
-        http.logout(logout -> logout.disable())
-                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                // Bearer only. Re-enable CSRF before introducing cookie-based sessions.
-                .csrf(csrf -> csrf.disable())
-                .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorizedHandler))
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, LocalAccess access) throws Exception {
+        var sessions = new SessionAccess(access);
+        http.requestCache(cache -> cache.disable())
+                .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
+                .addFilterBefore(sessions, CsrfFilter.class)
+                .oauth2Login(login -> login.loginPage("/login")
+                        .securityContextRepository(new NullSecurityContextRepository())
+                        .authorizedClientRepository(new SessionAccess.DiscardTokens())
+                        .userInfoEndpoint(info -> info.oidcUserService(request ->
+                                new DefaultOidcUser(java.util.List.of(), request.getIdToken())))
+                        .successHandler(sessions::login)
+                        .failureHandler((request, response, failure) -> {
+                            SessionAccess.audit.warn("oidc_denied");
+                            SessionAccess.reject(request, response);
+                        }))
+                .logout(logout -> logout.logoutUrl("/api/auth/logout")
+                        .invalidateHttpSession(true).deleteCookies("JSESSIONID")
+                        .logoutSuccessHandler((request, response, auth) -> {
+                            if (auth != null && auth.getPrincipal() instanceof LocalAccess.Account account)
+                                SessionAccess.audit.info("logout account={}", account.id());
+                            response.setStatus(204);
+                        }))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, failure) -> {
+                            SessionAccess.audit.info("anonymous_denied");
+                            response.setStatus(401);
+                        })
+                        .accessDeniedHandler((request, response, failure) -> {
+                            SessionAccess.audit.info("access_denied");
+                            response.setStatus(403);
+                        }))
                 .authorizeHttpRequests(auth -> auth
-                // Allow only internal error dispatch so a 400/404 is not rewritten as 401/403.
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/signin").permitAll()
+                .requestMatchers(HttpMethod.GET, "/oauth2/authorization/google", "/login/oauth2/code/google").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/test/all").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/test/user").hasAnyRole("USER", "MODERATOR", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/test/mod").hasRole("MODERATOR")
@@ -102,6 +94,6 @@ public class WebSecurityConfig {
                 // Registration, demo CRUD and unlisted operations are closed.
                 .anyRequest().denyAll());
 
-        return http.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class).build();
+        return http.build();
     }
 }
