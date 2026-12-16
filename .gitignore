@@ -29,3 +29,16 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Local configuration and sensitive artifacts
+.env
+.env.*
+!.env.example
+*.log
+*.p12
+*.pfx
+*.jks
+*.key
+*.pem
+*.keystore
+secrets/

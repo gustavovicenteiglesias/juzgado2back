@@ -1,6 +1,8 @@
 package com.bezkoder.spring.data.jpa.pagingsorting.security.jwt;
 
 import java.util.Date;
+import java.util.Base64;
+import javax.annotation.PostConstruct;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +24,13 @@ public class JwtUtils {
 	@Value("${bezkoder.app.jwtExpirationMs}")
 	private int jwtExpirationMs;
 
+    @PostConstruct
+    void validateSigningKey() {
+        if (Base64.getDecoder().decode(jwtSecret).length < 64) {
+            throw new IllegalStateException("JWT_SECRET requires at least 64 random bytes encoded as Base64");
+        }
+    }
+
 	public String generateJwtToken(Authentication authentication) {
 
 		UserDetailsImpl userPrincipal = (UserDetailsImpl) authentication.getPrincipal();
@@ -42,18 +51,9 @@ public class JwtUtils {
 		try {
 			Jwts.parser().setSigningKey(jwtSecret).parseClaimsJws(authToken);
 			return true;
-		} catch (SignatureException e) {
-			logger.error("Invalid JWT signature: {}", e.getMessage());
-		} catch (MalformedJwtException e) {
-			logger.error("Invalid JWT token: {}", e.getMessage());
-		} catch (ExpiredJwtException e) {
-			logger.error("JWT token is expired: {}", e.getMessage());
-		} catch (UnsupportedJwtException e) {
-			logger.error("JWT token is unsupported: {}", e.getMessage());
-		} catch (IllegalArgumentException e) {
-			logger.error("JWT claims string is empty: {}", e.getMessage());
-		}
-
-		return false;
-	}
+		} catch (JwtException | IllegalArgumentException e) {
+            logger.debug("JWT rejected");
+            return false;
+        }
+    }
 }
