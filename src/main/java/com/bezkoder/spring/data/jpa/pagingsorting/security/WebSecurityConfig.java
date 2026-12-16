@@ -79,6 +79,7 @@ public class WebSecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/test/admin").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/test/prensa").hasRole("PRENSA")
                 .requestMatchers(HttpMethod.GET,
+                        "/api/dashboard", "/api/dashboard/excel", "/api/dashboard/opciones", "/api/dashboard/expedientes",
                         "/api/infraciones", "/api/infraciones/{id:[0-9]+}",
                         "/api/entregas", "/api/entregas/{id:[0-9]+}",
                         "/api/portada/*", "/api/cedula/*", "/api/cedulatitular/*",
