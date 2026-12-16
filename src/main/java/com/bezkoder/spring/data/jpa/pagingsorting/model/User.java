@@ -36,6 +36,8 @@ public class User {
 
 	@NotBlank
 	@Size(max = 120)
+	@ToString.Exclude
+	@com.fasterxml.jackson.annotation.JsonIgnore
 	private String password;
 
 	@ManyToMany(fetch = FetchType.LAZY)
