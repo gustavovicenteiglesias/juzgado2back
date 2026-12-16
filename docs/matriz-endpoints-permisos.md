@@ -1,10 +1,13 @@
 # Matriz de endpoints y permisos
 
-Etapa 2 · 16/12/2026 · Rutas completas de los controladores de aplicación. ADMIN, MODERATOR, USER y PRENSA representan las autoridades almacenadas con prefijo ROLE_. La política se aplica en security/WebSecurityConfig.java antes de entrar a los controladores. No se usa el rol que envía el navegador.
+Etapa 5 · 16/12/2026 · Rutas completas de los controladores de aplicación. ADMIN, MODERATOR, USER y PRENSA representan las autoridades almacenadas con prefijo ROLE_. La política se aplica en security/WebSecurityConfig.java antes de entrar a los controladores. No se usa el rol que envía el navegador.
 
 | Método | Ruta | Clasificación y roles |
 |---|---|---|
-| POST | /api/auth/signin | Pública para validar usuario y contraseña |
+| GET | /oauth2/authorization/google | Inicio público de OIDC |
+| GET | /login/oauth2/code/google | Retorno de Google con estado de sesión y validación OIDC |
+| GET | /api/auth/me | Sesión vigente, datos locales y CSRF |
+| POST | /api/auth/logout | Sesión vigente y CSRF, invalida la sesión |
 | GET | /api/test/all | Pública, texto de prueba |
 | GET | /api/test/user | Autenticada, USER, MODERATOR o ADMIN |
 | GET | /api/test/mod | Autenticada, MODERATOR |
@@ -34,18 +37,19 @@ Etapa 2 · 16/12/2026 · Rutas completas de los controladores de aplicación. AD
 
 | Método | Ruta | Resultado |
 |---|---|---|
+| POST | /api/auth/signin | Retirado, sin autenticación por contraseña ni JWT |
 | POST | /api/auth/signup | Controlador y DTO de alta retirados, acceso denegado incluso a ADMIN |
 | GET | /api/sortedtutorials, /api/tutorials, /api/tutorials/published, /api/tutorials/{id} | Ejemplos bloqueados |
 | POST | /api/tutorials | Bloqueado |
 | PUT | /api/tutorials/{id} | Bloqueado |
 | DELETE | /api/tutorials, /api/tutorials/{id} | Bloqueados, incluido borrado masivo |
 
-Sin controladores propios de dashboard, administración de usuarios, anulación o pago independiente. No se habilitaron permisos globales para rutas futuras. El registro de cuotas pasa por el PUT general. No se agregó una regla de caja nueva. Los preflight CORS válidos se atienden en el filtro de CORS. No se autoriza OPTIONS de forma general. Los métodos y rutas no listados quedan cerrados. La URL histórica de la API conserva la grafía infraciones.
+Sin controladores propios de dashboard, administración de usuarios, anulación o pago independiente. No se habilitaron permisos globales para rutas futuras. El registro de cuotas pasa por el PUT general. No se agregó una regla de caja nueva. Origen único, sin CORS permisivo. No se autoriza OPTIONS de forma general. Los métodos y rutas no listados quedan cerrados. La URL histórica de la API conserva la grafía infraciones.
 
-**Resultados** · Sin autenticación válida en operación protegida, 401. Con rol insuficiente, 403. La API no permite registrar usuarios ni modificar roles. El filtro JWT carga las autoridades del usuario en cada petición. Las restricciones de método existentes en TestController se mantienen.
+**Resultados** · Sin autenticación válida en operación protegida, 401. Con rol insuficiente, 403. La API no permite registrar usuarios ni modificar roles. La sesión se contrasta con la base local en cada solicitud. Las escrituras requieren CSRF, incluida la salida. Las restricciones de método existentes en TestController se mantienen.
 
 **Control por objeto** · El PUT general exige concordancia del ID del cuerpo si viene informado y del convenio con el expediente recuperado. Verifica el conjunto completo de IDs de cuotas antes de guardar. Rechaza sustitución, duplicados, omisiones o anexar cuotas de otra causa. Crear convenio requiere IDs nuevos sin asignar. Las entregas deben existir en el catálogo antes de modificar el vínculo. Los DELETE operan sobre el padre cargado. El PDF individual conserva la comprobación de pertenencia y devuelve 404 si no coincide.
 
-**Alcance confirmado** · MODERATOR conserva la lectura de expedientes y la descarga de PDF, incluidos los recibos. Solo ADMIN puede modificar datos de negocio. Las únicas operaciones públicas de la API son POST /api/auth/signin y GET /api/test/all. No se habilita acceso anónimo a expedientes.
+**Alcance confirmado** · MODERATOR conserva la lectura de expedientes y la descarga de PDF, incluidos los recibos. Solo ADMIN puede modificar datos de negocio. La única operación pública de /api es GET /api/test/all. El inicio y retorno OIDC se atienden fuera de /api. No se habilita acceso anónimo a expedientes.
 
 **Alcance por expediente** · ADMIN y MODERATOR tienen lectura municipal completa. El modelo revisado no contiene asignación de causas por usuario, oficina o jurisdicción. Si se exige ese aislamiento hay que definir una relación y aplicarla también en búsquedas, descargas y escrituras.
