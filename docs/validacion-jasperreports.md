@@ -1,6 +1,6 @@
 # Validación de JasperReports en Java 21
 
-Se eligió JasperReports 6.21.5 con OpenPDF 1.3.32 para conservar el formato de las plantillas. Se retiró la dependencia directa de iText. Se compilan siete fuentes JRXML del classpath. El JAR excluye los antiguos objetos .jasper serializados, incluso al empaquetar sobre un target anterior. No se aceptan nombres de plantilla ni archivos proporcionados por el usuario.
+Etapa 4 · JasperReports 7.1.1, jasperreports-pdf y jasperreports-jdt. Se verificó la conversión de las siete fuentes JRXML, los nueve endpoints y el cierre JDBC. Las plantillas compiladas antiguas no forman parte del JAR. Ver [PDF antes y después](migracion-jasperreports7.md).
 
 ## Cobertura de documentos
 
@@ -21,7 +21,7 @@ JasperTemplatesTest compila además Cedula y oficio, versiones anteriores sin en
 ## Recursos y diseño
 
 - Se sustituyeron las seis referencias al servidor municipal por reports/logo.png, copia exacta del escudo municipal de juzgadoFront2026/public/logo192.png. No se consultó el sitio real. No se modificaron coordenadas, dimensiones, estilos, textos, tipografías ni fórmulas. No se puede asegurar que el archivo remoto histórico sea idéntico.
-- Las plantillas usan Arial y SansSerif. El ensayo pasó en Windows con Java 21. No se redistribuyeron fuentes. Verificar disponibilidad y licencia de Arial y métricas de fuentes en Linux antes de aprobar imágenes Docker. Comprobar acentos, moneda, cortes de página, campos largos y posición de firma mediante comparación visual con muestras autorizadas. Las pruebas estructurales no sustituyen esa revisión.
+- Las plantillas usan Arial y SansSerif. El ensayo de integración pasó en Windows con Java 21. En Ubuntu la sonda detectó ausencia de Arial y pasó al habilitar temporalmente las cuatro variantes del anfitrión. No se redistribuyeron fuentes. Confirmar provisión y licencia de Arial en la instalación Linux de destino. Comprobar acentos, moneda, cortes de página, campos largos y posición de firma mediante comparación visual con muestras autorizadas. Las pruebas estructurales no sustituyen esa revisión.
 - El JAR incluye RECIBODEPAGO.png. El JRXML activo de recibo no contiene una expresión de imagen que lo utilice. No se incorporó como fondo nuevo.
 - Los parámetros de recibos y las reglas de fechas, anticipos e importes se preservaron. La emisión de un PDF no certifica un movimiento de Caja.
 
@@ -31,8 +31,8 @@ PdfController abre cada plantilla en try-with-resources. Solo el convenio requie
 
 Convenio.jrxml consultaba todas las cuotas del esquema fijo juzgado2 para el conjunto principal, aunque imprimía únicamente el primer detalle. Ahora usa el catálogo de la conexión, filtra por id_convenio y limita el conjunto principal a una fila. La tabla interna conserva el filtro parametrizado por convenio y recupera sus cuotas. Verificar por separado convenios históricos sin cuotas, ya que la consulta principal no produce filas si falta el cronograma.
 
-La suite mide las conexiones activas de Hikari después de cada petición y exige cero. La prueba de error simula una excepción al preparar la sentencia y exige que se cierre la conexión. No se hicieron pruebas de carga concurrente, comparación de píxeles, validación jurídica de comprobantes ni ensayos de impresión física.
+La suite mide las conexiones activas de Hikari después de cada petición y exige cero. La prueba de error simula una excepción al preparar la sentencia y exige que se cierre la conexión. La comparación de los nueve pares a 144 ppp dio cero píxeles diferentes en el mismo entorno. No se hicieron pruebas de carga concurrente, validación jurídica de comprobantes ni ensayos de impresión física.
 
 ## Riesgo antes del corte
 
-Quedan dos avisos de deserialización de Jasper 6.21.5. Mantener plantillas y recursos bajo control del repositorio y no cargar objetos serializados externos. Planificar conversión a Jasper 7 corregido en una rama de ensayo y aprobación visual por el Juzgado. Ver [dependencias y versiones](dependencias-y-versiones.md) y [prueba con MySQL](compatibilidad-mysql84.md).
+Los dos avisos de deserialización de Jasper 6 dejaron de aparecer en la [auditoría final](auditoria-dependencias-final.md). Permanecen como condiciones de publicación la disponibilidad de fuentes con licencia y la validación visual con datos de ensayo representativos del uso real. La prueba de fuentes en Linux usa un origen de datos vacío. Para la tabla de cuotas y la comprobación del pool se utiliza la [suite con MySQL](compatibilidad-mysql84.md).
