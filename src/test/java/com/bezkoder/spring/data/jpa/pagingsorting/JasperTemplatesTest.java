@@ -13,7 +13,13 @@ class JasperTemplatesTest {
         try (var source = getClass().getResourceAsStream("/reports/" + name + ".jrxml")) {
             assertNotNull(source);
             byte[] bytes = source.readAllBytes();
-            assertFalse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8).contains("https://"));
+            var xml = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+            assertFalse(xml.contains("https://") || xml.contains("http://") || xml.contains("file:"));
+            assertFalse(xml.contains("kind=\"subreport\"") || xml.contains("<template"));
+            if (xml.contains("kind=\"image\"")) {
+                assertTrue(xml.contains("<expression><![CDATA[\"reports/logo.png\"]]></expression>"));
+                assertNotNull(getClass().getResource("/reports/logo.png"));
+            }
             assertNotNull(JasperCompileManager.compileReport(new java.io.ByteArrayInputStream(bytes)));
         }
     }
