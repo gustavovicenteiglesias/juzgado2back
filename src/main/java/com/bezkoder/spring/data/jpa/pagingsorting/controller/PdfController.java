@@ -18,7 +18,6 @@ import com.bezkoder.spring.data.jpa.pagingsorting.model.Entrega;
 import com.bezkoder.spring.data.jpa.pagingsorting.model.PagosCuotas;
 import com.bezkoder.spring.data.jpa.pagingsorting.repository.PagosCuotasRepository;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -38,7 +37,6 @@ import net.sf.jasperreports.engine.util.JRLoader;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-@CrossOrigin(origins = "*")
 @RestController
 
 

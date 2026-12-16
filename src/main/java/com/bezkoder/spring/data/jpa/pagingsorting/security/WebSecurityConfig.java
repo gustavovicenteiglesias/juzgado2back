@@ -21,7 +21,6 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.Arrays;
-import org.springframework.http.HttpMethod;
 
 
 
@@ -84,14 +83,31 @@ public class WebSecurityConfig extends WebSecurityConfigurerAdapter {
 
     @Override
     protected void configure(HttpSecurity http) throws Exception {
-        http.cors().and().csrf().disable()
+        http.logout().disable().cors().and().csrf().disable()
                 .exceptionHandling().authenticationEntryPoint(unauthorizedHandler).and()
                 .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS).and()
                 .authorizeRequests()
-                .antMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .antMatchers("/api/auth/**").permitAll()
-                .antMatchers("/api/test/**").permitAll()
-                .anyRequest().authenticated();
+                .antMatchers(HttpMethod.POST, "/api/auth/signin").permitAll()
+                .antMatchers(HttpMethod.GET, "/api/test/all").permitAll()
+                .antMatchers(HttpMethod.GET, "/api/test/user").hasAnyRole("USER", "MODERATOR", "ADMIN")
+                .antMatchers(HttpMethod.GET, "/api/test/mod").hasRole("MODERATOR")
+                .antMatchers(HttpMethod.GET, "/api/test/admin").hasRole("ADMIN")
+                .antMatchers(HttpMethod.GET, "/api/test/prensa").hasRole("PRENSA")
+                .antMatchers(HttpMethod.GET,
+                        "/api/infraciones", "/api/infraciones/{id:[0-9]+}",
+                        "/api/entregas", "/api/entregas/{id:[0-9]+}",
+                        "/api/portada/*", "/api/cedula/*", "/api/cedulatitular/*",
+                        "/api/oficio/*", "/api/convenio/*", "/api/recibo/*",
+                        "/api/recibocuotas/*", "/api/recibocuotas/*/*", "/api/reciboanticipo/*")
+                    .hasAnyRole("ADMIN", "MODERATOR")
+                .antMatchers(HttpMethod.POST, "/api/infraciones", "/api/infraciones/*/convenio")
+                    .hasRole("ADMIN")
+                .antMatchers(HttpMethod.PUT, "/api/infraciones/*", "/api/infraciones/*/entrega")
+                    .hasRole("ADMIN")
+                .antMatchers(HttpMethod.DELETE, "/api/infraciones/*", "/api/infraciones/*/convenio")
+                    .hasRole("ADMIN")
+                // Registration, demo CRUD and unlisted operations are closed.
+                .anyRequest().denyAll();
 
         http.addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
     }

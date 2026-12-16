@@ -2,6 +2,8 @@ package com.bezkoder.spring.data.jpa.pagingsorting.controller;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,7 +22,6 @@ import org.springframework.data.domain.Sort.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,7 +38,6 @@ import com.bezkoder.spring.data.jpa.pagingsorting.repository.InfracionesReposito
 import com.bezkoder.spring.data.jpa.pagingsorting.security.service.UserDetailsImpl;
 
 
-@CrossOrigin(origins = "*")
 @RestController
 @RequestMapping("/api")
 
@@ -70,17 +70,21 @@ public class InfracionesController {
 
         Infraccione infraccion = infraccionOpt.get();
 
-        // 1) Observaciones
-        infraccion.setObservacionesEntrega(body.getObservacionesEntrega());
-
-        // 2) Entregas (tabla intermedia)
-        infraccion.getEntregas().clear();
-
-        if (body.getEntregaIds() != null && !body.getEntregaIds().isEmpty()) {
-            List<com.bezkoder.spring.data.jpa.pagingsorting.model.Entrega> entregas =
-                    entregaRepository.findAllById(body.getEntregaIds());
-            infraccion.getEntregas().addAll(entregas);
+        Set<Long> ids = new HashSet<>();
+        if (body.getEntregaIds() != null) {
+            ids.addAll(body.getEntregaIds());
         }
+        if (ids.contains(null)) {
+            return ResponseEntity.badRequest().build();
+        }
+        List<com.bezkoder.spring.data.jpa.pagingsorting.model.Entrega> entregas =
+                entregaRepository.findAllById(ids);
+        if (entregas.size() != ids.size()) {
+            return ResponseEntity.notFound().build();
+        }
+        infraccion.setObservacionesEntrega(body.getObservacionesEntrega());
+        infraccion.getEntregas().clear();
+        infraccion.getEntregas().addAll(entregas);
 
         Infraccione saved = infracionesRepository.save(infraccion);
         return new ResponseEntity<>(saved, HttpStatus.OK);
@@ -184,6 +188,9 @@ public class InfracionesController {
 
          Infraccione infraccion = infraccionOpt.get();
 
+         if (body.getId() != null && !id.equals(body.getId())) {
+             return ResponseEntity.badRequest().build();
+         }
          if (infraccion.getConvenio() != null) {
              return new ResponseEntity<>(HttpStatus.CONFLICT);
          }
@@ -193,6 +200,10 @@ public class InfracionesController {
              return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
          }
 
+         if (convenio.getId() != null || (convenio.getCuotas() != null &&
+                 convenio.getCuotas().stream().anyMatch(c -> c == null || c.getId() != null))) {
+             return ResponseEntity.badRequest().build();
+         }
          infraccion.setValor(body.getValor());
 
          convenio.setId(null);
@@ -231,12 +242,42 @@ public class InfracionesController {
          return new ResponseEntity<>(HttpStatus.NO_CONTENT);
      }
 	  
-	 @PutMapping("/infraciones/{id}")
+    // Only the dedicated endpoints can create or remove an agreement.
+    private boolean sameAgreement(Convenio current, Convenio incoming) {
+        if (current == null || incoming == null) {
+            return current == incoming;
+        }
+        if (current.getId() == null || !current.getId().equals(incoming.getId())) {
+            return false;
+        }
+        Set<Long> remaining = new HashSet<>();
+        if (current.getCuotas() != null) {
+            for (PagosCuotas cuota : current.getCuotas()) {
+                remaining.add(cuota.getId());
+            }
+        }
+        if (incoming.getCuotas() != null) {
+            for (PagosCuotas cuota : incoming.getCuotas()) {
+                if (cuota == null || cuota.getId() == null || !remaining.remove(cuota.getId())) {
+                    return false;
+                }
+            }
+        }
+        return remaining.isEmpty();
+    }
+
+    @PutMapping("/infraciones/{id}")
 	  public ResponseEntity<Infraccione> updateTutorial(@PathVariable("id") Long id, @RequestBody Infraccione tutorial) {
 	    Optional<Infraccione> tutorialData = infracionesRepository.findById(id);
 
 	    if (tutorialData.isPresent()) {
 	    	Infraccione _tutorial = tutorialData.get();
+        if (tutorial.getId() != null && !id.equals(tutorial.getId())) {
+            return ResponseEntity.badRequest().build();
+        }
+        if (!sameAgreement(_tutorial.getConvenio(), tutorial.getConvenio())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 	    _tutorial.setActa(tutorial.getActa());
 	    _tutorial.setFecha(tutorial.getFecha());
 	    _tutorial.setNombre(tutorial.getNombre());
