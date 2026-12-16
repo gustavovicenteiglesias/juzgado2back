@@ -2,13 +2,13 @@ package com.bezkoder.spring.data.jpa.pagingsorting;
 
 import com.bezkoder.spring.data.jpa.pagingsorting.model.*;
 import com.bezkoder.spring.data.jpa.pagingsorting.repository.*;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
@@ -32,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.datasource.hikari.maximum-pool-size=3", "spring.datasource.hikari.connection-timeout=3000"
 })
-@AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE)
+@AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint.NONE)
 @ContextConfiguration(initializers = EndpointSecurityTest.SyntheticKey.class)
 class Mysql84Test {
     @Autowired MockMvc mvc;
@@ -77,7 +77,7 @@ class Mysql84Test {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("ROLE_MODERATOR"))
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andReturn().getResponse().getContentAsByteArray();
-        String bearer = "Bearer " + json.readTree(login).required("accessToken").asText();
+        String bearer = "Bearer " + json.readTree(login).required("accessToken").asString();
         mvc.perform(get("/api/entregas").header("Authorization", bearer)).andExpect(status().isOk());
         mvc.perform(post("/api/infraciones").header("Authorization", bearer)).andExpect(status().isForbidden());
         account.getRoles().clear();
@@ -191,6 +191,7 @@ class Mysql84Test {
         long id = fixture("301").getId();
         var body = agreement(id);
         var installment = (ObjectNode) body.at("/convenio/cuotas/0");
+        assertTrue(installment.required("fecha_pago").asString().matches("2024-(03-30|04-29)"));
         long installmentId = installment.required("id").asLong();
         installment.put("estado", true).put("nro_recibo", 51);
         mvc.perform(put("/api/infraciones/{id}", id).with(user("a").roles("ADMIN"))

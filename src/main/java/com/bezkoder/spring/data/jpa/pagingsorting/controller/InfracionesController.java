@@ -158,7 +158,7 @@ public class InfracionesController {
 
 	      return new ResponseEntity<>(response, HttpStatus.OK);
 	    } catch (Exception e) {
-	      return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
+	      return ResponseEntity.internalServerError().build();
 	    }
 	  }
 
@@ -360,7 +360,7 @@ public class InfracionesController {
 		    
 	      return new ResponseEntity<>(infracionesRepository.save(_tutorial), HttpStatus.CREATED);
 	    } catch (Exception e) {
-	      return new ResponseEntity<>(null, HttpStatus.INTERNAL_SERVER_ERROR);
+	      return ResponseEntity.internalServerError().build();
 	    }
 	  }
 	 /* @DeleteMapping("/infraciones/{id}")

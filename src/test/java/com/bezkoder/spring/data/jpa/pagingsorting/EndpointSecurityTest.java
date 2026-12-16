@@ -5,12 +5,12 @@ import com.bezkoder.spring.data.jpa.pagingsorting.repository.*;
 import com.bezkoder.spring.data.jpa.pagingsorting.security.WebSecurityConfig;
 import com.bezkoder.spring.data.jpa.pagingsorting.security.jwt.*;
 import com.bezkoder.spring.data.jpa.pagingsorting.security.service.*;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
@@ -75,6 +75,21 @@ class EndpointSecurityTest {
     }
 
     @Test
+    void jackson3PreservesCalendarDaysAndMoneyTypes() throws Exception {
+        var item = json.readValue("""
+                {"fecha":"2024-02-29","fechaResolucion":"2025-01-01","valor":"100.50",
+                "unidadValor":1.25,"convenio":{"valor_cuota":50.25,"cuotas":[{"fecha_pago":"2024-03-30"}]}}
+                """, Infraccione.class);
+        var body = json.readTree(json.writeValueAsBytes(item));
+        org.junit.jupiter.api.Assertions.assertEquals("2024-02-29", body.required("fecha").asString());
+        org.junit.jupiter.api.Assertions.assertEquals("2025-01-01", body.required("fechaResolucion").asString());
+        org.junit.jupiter.api.Assertions.assertEquals("2024-03-30", body.at("/convenio/cuotas/0/fecha_pago").asString());
+        org.junit.jupiter.api.Assertions.assertEquals("100.50", body.required("valor").asString());
+        org.junit.jupiter.api.Assertions.assertTrue(body.required("unidadValor").isNumber());
+        org.junit.jupiter.api.Assertions.assertTrue(body.at("/convenio/valor_cuota").isNumber());
+    }
+
+    @Test
     void publicAccessAndRegistration() throws Exception {
         mvc.perform(get("/api/test/all")).andExpect(status().isOk()).andExpect(content().string("Public Content."));
         mvc.perform(post("/api/auth/signup").contentType("application/json").content("{\"role\":[\"admin\"]}"))
@@ -95,7 +110,7 @@ class EndpointSecurityTest {
                 .content("{\"username\":\"demo\",\"password\":\"" + input + "\",\"role\":[\"admin\"]}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("ROLE_USER"))
                 .andReturn().getResponse().getContentAsString();
-        String bearer = "Bearer " + json.readTree(body).get("accessToken").asText();
+        String bearer = "Bearer " + json.readTree(body).get("accessToken").asString();
         mvc.perform(get("/api/test/user").header("Authorization", bearer)).andExpect(status().isOk());
         mvc.perform(get("/api/entregas").header("Authorization", bearer)).andExpect(status().isForbidden());
         mvc.perform(get("/api/entregas").header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());

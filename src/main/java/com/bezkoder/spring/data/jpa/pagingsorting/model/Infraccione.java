@@ -3,6 +3,7 @@ package com.bezkoder.spring.data.jpa.pagingsorting.model;
 import java.io.Serializable;
 import jakarta.persistence.*;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import lombok.*;
 
@@ -49,9 +50,11 @@ public class Infraccione implements Serializable {
 
     private String dominio;
 
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd", timezone = "UTC")
     @Temporal(TemporalType.DATE)
     private Date fecha;
 
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd", timezone = "UTC")
     @Temporal(TemporalType.DATE)
     @Column(name="fecha_resolucion")
     private Date fechaResolucion;
