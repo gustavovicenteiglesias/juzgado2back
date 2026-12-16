@@ -78,6 +78,8 @@ public class WebSecurityConfig {
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                // Allow only internal error dispatch so a 400/404 is not rewritten as 401/403.
+                .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/signin").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/test/all").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/test/user").hasAnyRole("USER", "MODERATOR", "ADMIN")
