@@ -1,6 +1,6 @@
 # Matriz de endpoints y permisos
 
-Etapa 5 · 16/12/2026 · Rutas completas de los controladores de aplicación. ADMIN, MODERATOR, USER y PRENSA representan las autoridades almacenadas con prefijo ROLE_. La política se aplica en security/WebSecurityConfig.java antes de entrar a los controladores. No se usa el rol que envía el navegador.
+Etapa 7 · 16/12/2026 · Rutas completas de los controladores de aplicación. ADMIN, MODERATOR, USER y PRENSA representan las autoridades almacenadas con prefijo ROLE_. La política se aplica en security/WebSecurityConfig.java antes de entrar a los controladores. No se usa el rol que envía el navegador.
 
 | Método | Ruta | Clasificación y roles |
 |---|---|---|
@@ -8,6 +8,10 @@ Etapa 5 · 16/12/2026 · Rutas completas de los controladores de aplicación. AD
 | GET | /login/oauth2/code/google | Retorno de Google con estado de sesión y validación OIDC |
 | GET | /api/auth/me | Sesión vigente, datos locales y CSRF |
 | POST | /api/auth/logout | Sesión vigente y CSRF, invalida la sesión |
+| GET | /api/dashboard | Indicadores agregados, ADMIN o MODERATOR |
+| GET | /api/dashboard/opciones | Catálogos controlados, ADMIN o MODERATOR |
+| GET | /api/dashboard/expedientes | IDs paginados, ADMIN o MODERATOR |
+| GET | /api/dashboard/excel | XLSX agregado, ADMIN o MODERATOR |
 | GET | /api/test/all | Pública, texto de prueba |
 | GET | /api/test/user | Autenticada, USER, MODERATOR o ADMIN |
 | GET | /api/test/mod | Autenticada, MODERATOR |
@@ -39,12 +43,12 @@ Etapa 5 · 16/12/2026 · Rutas completas de los controladores de aplicación. AD
 |---|---|---|
 | POST | /api/auth/signin | Retirado, sin autenticación por contraseña ni JWT |
 | POST | /api/auth/signup | Controlador y DTO de alta retirados, acceso denegado incluso a ADMIN |
-| GET | /api/sortedtutorials, /api/tutorials, /api/tutorials/published, /api/tutorials/{id} | Ejemplos bloqueados |
+| GET | /api/sortedtutorials, /api/tutorials, /api/tutorials/published, /api/tutorials/{id} | Ejemplos retirados y rutas denegadas |
 | POST | /api/tutorials | Bloqueado |
 | PUT | /api/tutorials/{id} | Bloqueado |
 | DELETE | /api/tutorials, /api/tutorials/{id} | Bloqueados, incluido borrado masivo |
 
-Sin controladores propios de dashboard, administración de usuarios, anulación o pago independiente. No se habilitaron permisos globales para rutas futuras. El registro de cuotas pasa por el PUT general. No se agregó una regla de caja nueva. Origen único, sin CORS permisivo. No se autoriza OPTIONS de forma general. Los métodos y rutas no listados quedan cerrados. La URL histórica de la API conserva la grafía infraciones.
+Sin controladores propios de administración de usuarios, anulación o pago independiente. No se habilitaron permisos globales para rutas futuras. El registro de cuotas pasa por el PUT general. No se agregó una regla de caja nueva. Origen único, sin CORS permisivo. No se autoriza OPTIONS de forma general. Los métodos y rutas no listados quedan cerrados. La URL histórica de la API conserva la grafía infraciones.
 
 **Resultados** · Sin autenticación válida en operación protegida, 401. Con rol insuficiente, 403. La API no permite registrar usuarios ni modificar roles. La sesión se contrasta con la base local en cada solicitud. Las escrituras requieren CSRF, incluida la salida. Las restricciones de método existentes en TestController se mantienen.
 
