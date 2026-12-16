@@ -41,6 +41,6 @@ Los pasos de reproducción figuran en [configuración externa](configuracion-ext
 ## Limitaciones y orden de cierre
 
 1. Completar [rotación](rotacion-credenciales.md) y revisión de cuentas. Los objetos históricos conservan información sensible.
-2. Aprobar lectura municipal y PDF de moderadores, identificar contratos públicos externos y confirmar si existen ámbitos de acceso por expediente. Los permisos que se verificaron son los del código revisado.
+2. Confirmar si se necesita segmentación por oficina o jurisdicción. La lectura y descarga de PDF por MODERATOR, incluidos los recibos, ya están aprobadas. Solo ADMIN puede escribir datos de negocio. Las únicas operaciones públicas de la API son POST /api/auth/signin y GET /api/test/all.
 3. Ensayar en entorno aislado el arranque con MySQL, persistencia de cuotas, concurrencia, PDF y flujos del navegador. No se abrieron conexiones a bases reales, no se renderizaron reportes ni se desplegó. No se modificó el dashboard ni se implementó OIDC.
 4. Mantener como pendientes la revisión integral de vulnerabilidades Maven, modernización de Spring y JJWT, migración de localStorage a sesión con CSRF, revisión de CORS por ambiente y saneamiento de lint. El alcance de esta etapa no incluye cambiar reglas contables, borrado histórico ni modelos financieros.
