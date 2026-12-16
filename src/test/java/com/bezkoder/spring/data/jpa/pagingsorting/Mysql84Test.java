@@ -90,7 +90,22 @@ class Mysql84Test {
         var item = new Infraccione();
         item.setCausa(cause);
         item.setNombre("Muñoz Sintético");
-        item.setNombreTitular("García");
+        item.setNombreTitular("García Sintético");
+        item.setDireccion("Calle de Prueba 123");
+        item.setDireccionTitular("Calle de Prueba 456");
+        item.setLocalidad("Localidad de prueba");
+        item.setLocalidadTitular("Localidad de prueba");
+        item.setProvincia("Buenos Aires");
+        item.setProvinciaTitular("Buenos Aires");
+        item.setCodigoPostal("2760");
+        item.setArticulo("12");
+        item.setLeyOrdenanza("ORD-PRUEBA");
+        item.setInciso("A");
+        item.setDescripcion("DATOS SINTÉTICOS - SIN VALIDEZ");
+        item.setAgente("SIMULACIÓN");
+        item.setVehiculo("Vehículo de prueba");
+        item.setMotor("MOTOR-TEST");
+        item.setChasis("CHASIS-TEST");
         item.setFecha(Date.valueOf("2024-02-29"));
         item.setFechaResolucion(Date.valueOf("2024-03-01"));
         item.setActa("F-123");
@@ -205,6 +220,9 @@ class Mysql84Test {
                 var extractor = new com.lowagie.text.pdf.parser.PdfTextExtractor(reader);
                 assertFalse(extractor.getTextFromPage(1).isBlank(), path);
             }
+            var samples = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target", "pdf-samples"));
+            String name = path.contains("/") ? "recibocuota-individual" : path;
+            java.nio.file.Files.write(samples.resolve(name + ".pdf"), bytes);
             assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections(), path);
         }
     }
