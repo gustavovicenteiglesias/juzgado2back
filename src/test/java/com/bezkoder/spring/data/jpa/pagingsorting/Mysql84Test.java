@@ -182,6 +182,8 @@ class Mysql84Test {
                 .andExpect(jsonPath("$.accessToken").doesNotExist()).andReturn();
         String token = json.readTree(me.getResponse().getContentAsByteArray()).required("csrfToken").asString();
         mvc.perform(get("/api/entregas").session(session)).andExpect(status().isOk());
+        mvc.perform(get("/api/dashboard").session(session)).andExpect(status().isOk());
+        mvc.perform(get("/api/dashboard/excel").session(session)).andExpect(status().isOk());
         mvc.perform(post("/api/infraciones").session(session).header("X-CSRF-TOKEN", token))
                 .andExpect(status().isForbidden());
         login("reader", "substitute", "", false);
@@ -211,6 +213,8 @@ class Mysql84Test {
         var me = mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk()).andReturn();
         String token = json.readTree(me.getResponse().getContentAsByteArray()).required("csrfToken").asString();
         mvc.perform(get("/api/test/admin").session(session)).andExpect(status().isOk());
+        mvc.perform(get("/api/dashboard").session(session)).andExpect(status().isOk());
+        mvc.perform(get("/api/dashboard/excel").session(session)).andExpect(status().isOk());
         mvc.perform(post("/api/infraciones").session(session)).andExpect(status().isForbidden());
         mvc.perform(post("/api/infraciones").session(session).header("X-CSRF-TOKEN", token)
                 .contentType("application/json").content("{\"causa\":\"TEST-SESSION\"}"))
@@ -393,5 +397,94 @@ class Mysql84Test {
             java.nio.file.Files.write(samples.resolve(name + ".pdf"), bytes);
             assertEquals(0, pool.getHikariPoolMXBean().getActiveConnections(), path);
         }
+    }
+
+    private byte[] dashboard(String query, String role) throws Exception {
+        return mvc.perform(get("/api/dashboard" + query).with(user("lab").roles(role)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void classificationPeriodsAndPrivacy() throws Exception {
+        sql.update("""
+                INSERT INTO infracciones(fecha,fecha_resolucion,intervino,acto_resolutorio,ley_ordenanza,articulo,nombre)
+                VALUES ('2024-06-01','2024-05-31','TRANSITO',' pagado ','24449','10','PRIVADO'),
+                       ('2024-06-30',NULL,'TRANSITO','NO PAGADO','24449','10','PRIVADO'),
+                       ('2023-06-01','2024-06-12','TRANSITO','PAGO','24449','10','PRIVADO'),
+                       (NULL,NULL,'TRANSITO',NULL,'24449','10','PRIVADO'),
+                       ('0024-10-01','0024-01-01','TRANSITO','ACTA NULA','24449','10','PRIVADO'),
+                       ('2024-06-09',NULL,'PRIVADO','PRIVADO','PRIVADO','12345678','PRIVADO')
+                """);
+        String dates = "?desde=2024-06-01&hasta=2024-06-30";
+        var report = json.readTree(dashboard(dates + "&organismo=Tránsito", "MODERATOR"));
+        assertEquals(2,report.at("/metrics/infracciones").asInt());
+        assertEquals(1,report.at("/metrics/resoluciones").asInt());
+        assertEquals(1,report.at("/metrics/anteriores").asInt());
+        assertEquals(1,report.at("/previous/infracciones").asInt());
+        assertEquals(1,report.at("/acts/Pago declarado").asInt());
+        assertEquals(1,report.at("/acts/Sin clasificar").asInt());
+        assertFalse(report.toString().contains("PRIVADO"));
+        var all = json.readTree(dashboard("?organismo=Tránsito", "ADMIN"));
+        assertEquals(2,all.at("/metrics/clasificadas").asInt());
+        assertEquals(1,all.at("/metrics/sinFecha").asInt());
+        assertEquals(1,all.at("/metrics/fechaInvalida").asInt());
+        assertEquals(1,all.at("/metrics/resolucionInvalida").asInt());
+        assertEquals(1,all.at("/acts/Ambiguo").asInt());
+        assertEquals(1,all.at("/acts/Sin información").asInt());
+        assertEquals(1,json.readTree(dashboard("/expedientes?acto=Nulidad&organismo=Tránsito","ADMIN")).size());
+        assertFalse(json.readTree(dashboard("/opciones","ADMIN")).toString().contains("PRIVADO"));
+        assertFalse(json.readTree(dashboard(dates,"ADMIN")).toString().contains("PRIVADO"));
+        mvc.perform(get("/api/dashboard").param("tipo","24449 · Art. 10").with(user("u").roles("ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.metrics.infracciones").value(5));
+    }
+
+    @Test
+    void dashboardValidatesFiltersAndEmptyResults() throws Exception {
+        for (String query : List.of("?desde=2024-01-01","?desde=2024-01-02&hasta=2024-01-01",
+                "?tipo=12345678","?organismo=DESCONOCIDO","?acto=PAG","/expedientes?page=-1")) {
+            mvc.perform(get("/api/dashboard" + query).with(user("lab").roles("ADMIN")))
+                    .andExpect(status().isBadRequest());
+        }
+        var empty = json.readTree(dashboard("?desde=2044-01-01&hasta=2044-02-02","ADMIN"));
+        assertEquals(0,empty.at("/metrics/infracciones").asInt());
+        assertTrue(empty.get("acts").isEmpty());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.test.context.jdbc.Sql("/dashboard-volume.sql")
+    void dashboardVolumeAndExcel() throws Exception {
+        String period = "?desde=2013-01-01&hasta=2026-12-16";
+        var folder = java.nio.file.Files.createDirectories(java.nio.file.Path.of("target","dashboard"));
+        for (String suffix : List.of("",period,"/opciones","/excel"+period)) {
+            long start = System.nanoTime();
+            byte[] response = dashboard(suffix,"MODERATOR");
+            System.out.println("Dashboard aggregate " + suffix + " ms=" + (System.nanoTime()-start)/1000000);
+            String file = suffix.isEmpty() ? "all.json" : suffix.startsWith("/excel") ? "gestion.xlsx" :
+                    suffix.startsWith("/opciones") ? "options.json" : "range.json";
+            java.nio.file.Files.write(folder.resolve(file),response);
+        }
+        var result = json.readTree(java.nio.file.Files.readAllBytes(folder.resolve("all.json")));
+        var m = result.get("metrics");
+        assertTrue(m.get("infracciones").asLong()>=15801);
+        assertEquals(191,m.get("convenios").asInt());
+        assertEquals(829,m.get("declaradas").asInt());
+        assertEquals(820,m.get("registradas").asInt());
+        assertEquals(165,m.get("marcadas").asInt());
+        assertEquals(24,m.get("sinRecibo").asInt());
+        assertEquals(2,m.get("reciboSinMarca").asInt());
+        assertEquals(2,m.get("planesInconsistentes").asInt());
+        assertEquals(20,json.readTree(dashboard("/expedientes","ADMIN")).size());
+        try (var zip = new java.util.zip.ZipFile(folder.resolve("gestion.xlsx").toFile())) {
+            var sheet = zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml"));
+            String xml = new String(sheet.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(xml.contains("Fecha de infracción") && xml.contains("Vencimiento programado"));
+            assertFalse(xml.contains("PRIVADO") || xml.contains("<f>"));
+        }
+        sql.update("INSERT INTO convenio(fk_infracciones,cant_cuotas) VALUES(100001,1)");
+        var more = json.readTree(dashboard("","ADMIN"));
+        assertEquals(m.get("infracciones"), more.at("/metrics/infracciones"));
+        assertEquals(192,more.at("/metrics/convenios").asInt());
     }
 }

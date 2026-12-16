@@ -29,6 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class EndpointSecurityTest {
     @MockitoBean com.bezkoder.spring.data.jpa.pagingsorting.security.LocalAccess users;
     @Autowired MockMvc mvc;
+    @MockitoBean com.bezkoder.spring.data.jpa.pagingsorting.dashboard.DashboardService dashboard;
     @Autowired ObjectMapper json;
     @MockitoBean InfracionesRepository cases;
     @MockitoBean EntregaRepository deliveries;
@@ -84,7 +85,7 @@ class EndpointSecurityTest {
         mvc.perform(post("/api/auth/signup").with(csrf()).with(user("a").roles("ADMIN")))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/tutorials").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
-        mvc.perform(get("/api/dashboard").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/dashboard/privado").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
         verifyNoInteractions(users);
     }
 
@@ -193,5 +194,15 @@ class EndpointSecurityTest {
         mvc.perform(put("/api/infraciones/1").with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content(valid)).andExpect(status().isOk());
         verify(cases).save(item);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/opciones", "/excel", "/expedientes"})
+    void dashboardIsInternal(String suffix) throws Exception {
+        String path = "/api/dashboard" + suffix;
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        for (String role : List.of("USER", "PRENSA"))
+            mvc.perform(get(path).with(user("u").roles(role))).andExpect(status().isForbidden());
+        verifyNoInteractions(dashboard);
     }
 }
