@@ -11,7 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ContextConfiguration;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -20,20 +20,20 @@ import java.sql.Date;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @EnabledIfEnvironmentVariable(named = "JUZGADO_TEST_PORT", matches = "[0-9]{4,5}")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "server.address=127.0.0.1",
+        "server.address=127.0.0.1", "app.public-url=https://localhost",
+        "app.google.client-id=mock", "app.google.client-secret=${random.uuid}",
         "spring.datasource.url=jdbc:mysql://127.0.0.1:${JUZGADO_TEST_PORT}/juzgado_test?connectionTimeZone=UTC&sslMode=REQUIRED",
         "spring.datasource.username=fixture", "spring.datasource.password=${JUZGADO_TEST_PASSWORD}",
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.datasource.hikari.maximum-pool-size=3", "spring.datasource.hikari.connection-timeout=3000"
 })
 @AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint.NONE)
-@ContextConfiguration(initializers = EndpointSecurityTest.SyntheticKey.class)
 class Mysql84Test {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -45,7 +45,7 @@ class Mysql84Test {
 
     @Autowired UserRepository accounts;
     @Autowired RoleRepository roles;
-    @Autowired org.springframework.security.crypto.password.PasswordEncoder encoder;
+
 
     @Test
     void loopbackHttpContract(@org.springframework.boot.test.web.server.LocalServerPort int port) throws Exception {
@@ -59,31 +59,195 @@ class Mysql84Test {
             var invalid = java.net.http.HttpRequest.newBuilder(java.net.URI.create(origin + "/api/auth/signin"))
                     .header("Content-Type", "application/json")
                     .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}")).build();
-            assertEquals(400, client.send(invalid, handler).statusCode());
+            assertEquals(401, client.send(invalid, handler).statusCode());
+        }
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class SessionProbe {
+        static volatile jakarta.servlet.http.HttpSession last;
+
+        @org.springframework.context.annotation.Bean
+        jakarta.servlet.http.HttpSessionListener observer() {
+            return new jakarta.servlet.http.HttpSessionListener() {
+                public void sessionCreated(jakarta.servlet.http.HttpSessionEvent event) {
+                    last = event.getSession();
+                }
+            };
         }
     }
 
     @Test
-    void tokenUsesCurrentDatabasePermissions() throws Exception {
-        var role = new Role();
-        role.setName(ERole.ROLE_MODERATOR);
-        roles.saveAndFlush(role);
-        String credential = java.util.UUID.randomUUID().toString();
-        var account = new User("lectura", "lectura@example.invalid", encoder.encode(credential));
+    void realCookieRotationAndInactivity(@org.springframework.boot.test.web.server.LocalServerPort int port)
+            throws Exception {
+        authorize("timeout", ERole.ROLE_MODERATOR);
+        try (var client = java.net.http.HttpClient.newHttpClient()) {
+            String origin = "http://127.0.0.1:" + port;
+            var handler = java.net.http.HttpResponse.BodyHandlers.ofString();
+            var begin = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                    origin + "/oauth2/authorization/google")).header("X-Forwarded-Host", "invalid.example")
+                    .header("X-Forwarded-Proto", "https").build(), handler);
+            String cookie = begin.headers().firstValue("set-cookie").orElseThrow();
+            assertTrue(cookie.contains("Secure") && cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
+            assertFalse(cookie.toLowerCase().contains("domain="));
+            var query = org.springframework.web.util.UriComponentsBuilder.fromUriString(
+                    begin.headers().firstValue("location").orElseThrow()).build().getQueryParams();
+            assertEquals("https://localhost/login/oauth2/code/google",
+                    java.net.URLDecoder.decode(query.getFirst("redirect_uri"), StandardCharsets.UTF_8));
+            provider.issue("timeout@example.invalid", "timeout-id", query.getFirst("nonce"), "");
+            String old = cookie.split(";")[0];
+            var callback = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                    origin + "/login/oauth2/code/google?code=test&state=" + query.getFirst("state")))
+                    .header("Cookie", old).build(), handler);
+            assertEquals(302, callback.statusCode());
+            String fresh = callback.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+            assertFalse(old.equals(fresh));
+            var me = java.net.http.HttpRequest.newBuilder(java.net.URI.create(origin + "/api/auth/me"));
+            assertEquals(401, client.send(me.setHeader("Cookie", old).build(), handler).statusCode());
+            var read = me.setHeader("Cookie", fresh).build();
+            assertEquals(200, client.send(read, handler).statusCode());
+            assertEquals(1800, SessionProbe.last.getMaxInactiveInterval());
+            SessionProbe.last.setMaxInactiveInterval(1);
+            Thread.sleep(1300);
+            assertEquals(401, client.send(read, handler).statusCode());
+        }
+    }
+
+    static MockGoogle provider;
+
+    @org.springframework.test.context.bean.override.convention.TestBean(methodName = "mockProvider")
+    org.springframework.security.oauth2.client.registration.ClientRegistrationRepository registrations;
+
+    static org.springframework.security.oauth2.client.registration.ClientRegistrationRepository mockProvider()
+            throws Exception {
+        provider = new MockGoogle();
+        return provider.registration();
+    }
+
+    @org.junit.jupiter.api.AfterAll
+    static void stopProvider() {
+        if (provider != null) provider.close();
+    }
+
+    private User authorize(String name, ERole permission) {
+        var role = roles.findByName(permission).orElseGet(() -> roles.saveAndFlush(new Role(null, permission)));
+        var account = new User(name, name + "@example.invalid", java.util.UUID.randomUUID().toString());
         account.getRoles().add(role);
         accounts.saveAndFlush(account);
-        var login = mvc.perform(post("/api/auth/signin").contentType("application/json")
-                .content(json.writeValueAsBytes(java.util.Map.of("username", "lectura", "password", credential))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value("ROLE_MODERATOR"))
-                .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andReturn().getResponse().getContentAsByteArray();
-        String bearer = "Bearer " + json.readTree(login).required("accessToken").asString();
-        mvc.perform(get("/api/entregas").header("Authorization", bearer)).andExpect(status().isOk());
-        mvc.perform(post("/api/infraciones").header("Authorization", bearer)).andExpect(status().isForbidden());
-        account.getRoles().clear();
-        accounts.saveAndFlush(account);
-        mvc.perform(get("/api/entregas").header("Authorization", bearer)).andExpect(status().isForbidden());
-        mvc.perform(get("/api/entregas").header("Authorization", bearer + "xx")).andExpect(status().isUnauthorized());
+        sql.update("UPDATE users SET oidc_enabled=1 WHERE id=?", account.getId());
+        return account;
+    }
+
+    private MockHttpSession login(String name, String sub, String variant, boolean success) throws Exception {
+        var start = mvc.perform(get("https://localhost/oauth2/authorization/google").secure(true))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        var session = (MockHttpSession) start.getRequest().getSession(false);
+        String previous = session.getId();
+        var query = org.springframework.web.util.UriComponentsBuilder.fromUriString(
+                start.getResponse().getRedirectedUrl()).build().getQueryParams();
+        assertEquals("code", query.getFirst("response_type"));
+        assertEquals(java.util.Set.of("openid", "email", "profile"), java.util.Set.of(
+                java.net.URLDecoder.decode(query.getFirst("scope"), StandardCharsets.UTF_8).split(" ")));
+        assertNotNull(query.getFirst("nonce"));
+        provider.issue(name + "@example.invalid", sub, query.getFirst("nonce"), variant);
+        String state = java.net.URLDecoder.decode(query.getFirst("state"), StandardCharsets.UTF_8);
+        mvc.perform(get("https://localhost/login/oauth2/code/google").secure(true).session(session)
+                .with(request -> { request.setRequestedSessionId(previous); return request; })
+                .param("code", "synthetic").param("state", variant.equals("state") ? "invalid" : state))
+                .andExpect(redirectedUrl(success ? "/" : "/login?error=access"));
+        if (success) assertNotEquals(previous, session.getId());
+        else assertTrue(session.isInvalid());
+        return session;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"issuer", "audience", "expired", "nonce", "state",
+            "signature", "unverified", "external", "unknown", "disabled"})
+    void rejectsInvalidLogin(String reason) throws Exception {
+        if (!reason.equals("unknown")) authorize(reason, ERole.ROLE_ADMIN);
+        if (reason.equals("disabled")) sql.update("UPDATE users SET oidc_enabled=0 WHERE username=?", reason);
+        long count = accounts.count();
+        login(reason, "sub-" + reason, reason, false);
+        assertEquals(count, accounts.count());
+        assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM users WHERE username=? AND oidc_sub IS NOT NULL",
+                Integer.class, reason));
+    }
+
+    @Test
+    void controlledLinkAndRevocation() throws Exception {
+        var account = authorize("reader", ERole.ROLE_MODERATOR);
+        var session = login("reader", "reader-id", "", true);
+        var me = mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles[0]").value("ROLE_MODERATOR"))
+                .andExpect(jsonPath("$.accessToken").doesNotExist()).andReturn();
+        String token = json.readTree(me.getResponse().getContentAsByteArray()).required("csrfToken").asString();
+        mvc.perform(get("/api/entregas").session(session)).andExpect(status().isOk());
+        mvc.perform(post("/api/infraciones").session(session).header("X-CSRF-TOKEN", token))
+                .andExpect(status().isForbidden());
+        login("reader", "substitute", "", false);
+        authorize("duplicate", ERole.ROLE_ADMIN);
+        login("duplicate", "reader-id", "", false);
+        sql.update("DELETE FROM user_roles WHERE user_id=?", account.getId());
+        mvc.perform(get("/api/entregas").session(session)).andExpect(status().isUnauthorized());
+        assertTrue(session.isInvalid());
+    }
+
+    @Test
+    void prelinkedExternalAccountAndDisable() throws Exception {
+        var account = authorize("externaluser", ERole.ROLE_USER);
+        sql.update("UPDATE users SET oidc_issuer='https://accounts.google.com',oidc_sub=? WHERE id=?",
+                "prelinked", account.getId());
+        var session = login("externaluser", "prelinked", "external", true);
+        mvc.perform(get("/api/infraciones").session(session)).andExpect(status().isForbidden());
+        sql.update("UPDATE users SET oidc_enabled=0 WHERE id=?", account.getId());
+        mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isUnauthorized());
+        assertTrue(session.isInvalid());
+    }
+
+    @Test
+    void adminCsrfAndLogout() throws Exception {
+        authorize("admin", ERole.ROLE_ADMIN);
+        var session = login("admin", "admin-id", "", true);
+        var me = mvc.perform(get("/api/auth/me").session(session)).andExpect(status().isOk()).andReturn();
+        String token = json.readTree(me.getResponse().getContentAsByteArray()).required("csrfToken").asString();
+        mvc.perform(get("/api/test/admin").session(session)).andExpect(status().isOk());
+        mvc.perform(post("/api/infraciones").session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/infraciones").session(session).header("X-CSRF-TOKEN", token)
+                .contentType("application/json").content("{\"causa\":\"TEST-SESSION\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/auth/logout").session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/logout").session(session).header("X-CSRF-TOKEN", token))
+                .andExpect(status().isNoContent());
+        assertTrue(session.isInvalid());
+        mvc.perform(get("/api/auth/me").cookie(new jakarta.servlet.http.Cookie("JSESSIONID", "expired")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void administrativeChangesAreAuditedAndInvalidateEvenRestoredAccess() throws Exception {
+        var account = authorize("restore", ERole.ROLE_ADMIN);
+        var session = login("restore", "restore-id", "", true);
+        sql.update("UPDATE users SET oidc_enabled=0 WHERE id=?", account.getId());
+        sql.update("UPDATE users SET oidc_enabled=1 WHERE id=?", account.getId());
+        mvc.perform(get("/api/test/admin").session(session)).andExpect(status().isUnauthorized());
+        assertTrue(session.isInvalid());
+        var events = sql.queryForList("SELECT event_type FROM access_events WHERE account_id=? ORDER BY id",
+                String.class, account.getId());
+        assertEquals(List.of("created_disabled", "granted", "enabled", "identity_changed", "disabled", "enabled"), events);
+    }
+
+    @Test
+    void refusesInsecurePublicOrigin() {
+        var config = new com.bezkoder.spring.data.jpa.pagingsorting.security.WebSecurityConfig();
+        assertThrows(IllegalStateException.class, () -> config.registrations("mock", "test",
+                java.net.URI.create("https://example.invalid"), false));
+        assertThrows(IllegalStateException.class, () -> config.registrations("mock", "test",
+                java.net.URI.create("http://example.invalid"), true));
+    }
+
+    @Test
+    void passwordLoginUnavailable() throws Exception {
+        mvc.perform(post("/api/auth/signin")).andExpect(status().isUnauthorized());
     }
 
     private Infraccione fixture(String cause) {
@@ -149,7 +313,7 @@ class Mysql84Test {
         var delivery = new Entrega();
         delivery.setNombre("DOMINIO");
         long option = deliveries.saveAndFlush(delivery).getId();
-        mvc.perform(put("/api/infraciones/{id}/entrega", id).with(user("a").roles("ADMIN"))
+        mvc.perform(put("/api/infraciones/{id}/entrega", id).with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content("{\"entregaIds\":[" + option + "]}"))
                 .andExpect(status().isOk());
         assertEquals(1, cases.findWithEntregasById(id).orElseThrow().getEntregas().size());
@@ -169,7 +333,7 @@ class Mysql84Test {
     }
 
     private ObjectNode agreement(long id) throws Exception {
-        mvc.perform(post("/api/infraciones/{id}/convenio", id).with(user("a").roles("ADMIN"))
+        mvc.perform(post("/api/infraciones/{id}/convenio", id).with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content("""
                         {"valor":"100.50","convenio":{"anticipo":0,"cant_cuotas":2,"valor_cuota":50.25,
                         "estado":false,"cuotas":[{"estado":false,"fecha_pago":"2024-03-30"},
@@ -179,7 +343,7 @@ class Mysql84Test {
 
     private ObjectNode detail(long id) throws Exception {
         return (ObjectNode) json.readTree(mvc.perform(get("/api/infraciones/{id}", id)
-                .with(user("a").roles("ADMIN"))).andExpect(status().isOk())
+                .with(csrf()).with(user("a").roles("ADMIN"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.convenio.id").isNumber())
                 .andExpect(jsonPath("$.convenio.cuotas.length()").value(2))
                 .andExpect(jsonPath("$.convenio.valor_cuota").value(50.25))
@@ -194,7 +358,7 @@ class Mysql84Test {
         assertTrue(installment.required("fecha_pago").asString().matches("2024-(03-30|04-29)"));
         long installmentId = installment.required("id").asLong();
         installment.put("estado", true).put("nro_recibo", 51);
-        mvc.perform(put("/api/infraciones/{id}", id).with(user("a").roles("ADMIN"))
+        mvc.perform(put("/api/infraciones/{id}", id).with(csrf()).with(user("a").roles("ADMIN"))
                 .contentType("application/json").content(json.writeValueAsBytes(body))).andExpect(status().isOk());
         assertEquals(body.get("convenio"), detail(id).get("convenio"));
         assertEquals(51L, sql.queryForObject("select nro_recibo from pagos_cuotas where id=?", Long.class, installmentId));
@@ -202,12 +366,14 @@ class Mysql84Test {
 
     @Test
     void allDocumentsAndRepeatedConnectionUse() throws Exception {
+        authorize("reports", ERole.ROLE_MODERATOR);
+        var session = login("reports", "reports-id", "", true);
         long id = fixture("401").getId();
         long cuota = agreement(id).at("/convenio/cuotas/0/id").asLong();
         for (String path : List.of("portada", "cedula", "cedulatitular", "oficio", "recibo", "recibocuotas",
                 "recibocuotas/" + id + "/" + cuota, "reciboanticipo", "convenio", "convenio", "convenio", "convenio")) {
             var url = "/api/" + path + (path.contains("/") ? "" : "/" + id);
-            var bytes = mvc.perform(get(url).with(user("m").roles("MODERATOR")))
+            var bytes = mvc.perform(get(url).session(session))
                     .andExpect(status().isOk()).andExpect(content().contentType("application/pdf"))
                     .andReturn().getResponse().getContentAsByteArray();
             assertTrue(new String(bytes, 0, 5, StandardCharsets.US_ASCII).equals("%PDF-"), path);

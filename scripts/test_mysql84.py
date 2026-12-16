@@ -31,6 +31,8 @@ with tempfile.TemporaryDirectory(prefix="juzgado-mysql-") as folder:
     setup = work / "init.sql"
     ddl = (project / "src/test/resources/mysql84-fixture.sql").read_text(encoding="utf-8")
     ddl += "\n" + (project / "sql/V005__google_identity.sql").read_text(encoding="utf-8")
+    # --init-file has no authenticated user. Set the definer only in this disposable instance.
+    ddl = ddl.replace("CREATE TRIGGER", "CREATE DEFINER='root'@'localhost' TRIGGER")
     statements = " ".join(line.strip() for line in ddl.splitlines() if not line.startswith("--"))
     schema = "USE juzgado_test;\n" + statements.replace(";", ";\n")
     setup.write_text(
