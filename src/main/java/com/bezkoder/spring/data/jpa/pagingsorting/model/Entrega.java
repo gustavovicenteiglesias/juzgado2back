@@ -31,5 +31,6 @@ public class Entrega implements Serializable {
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     @JsonIgnore
+    @Builder.Default
     private Set<Infraccione> infracciones = new HashSet<>();
 }

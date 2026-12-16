@@ -16,6 +16,7 @@ public class Role {
 	private Integer id;
 
 	@Enumerated(EnumType.STRING)
+	@org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
 	@Column(length = 20)
 	private ERole name;
 
