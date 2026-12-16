@@ -30,6 +30,7 @@ with tempfile.TemporaryDirectory(prefix="juzgado-mysql-") as folder:
     secret = secrets.token_hex(32)
     setup = work / "init.sql"
     ddl = (project / "src/test/resources/mysql84-fixture.sql").read_text(encoding="utf-8")
+    ddl += "\n" + (project / "sql/V005__google_identity.sql").read_text(encoding="utf-8")
     statements = " ".join(line.strip() for line in ddl.splitlines() if not line.startswith("--"))
     schema = "USE juzgado_test;\n" + statements.replace(";", ";\n")
     setup.write_text(
@@ -63,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="juzgado-mysql-") as folder:
             raise SystemExit("Temporary MySQL did not become ready")
         setup.unlink()
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
-            ("DB_", "SPRING_", "JWT_", "MYSQL_", "JUZGADO_TEST_"))}
+            ("DB_", "SPRING_", "GOOGLE_", "SESSION_", "PUBLIC_URL", "MYSQL_", "JUZGADO_TEST_"))}
         env.update(JUZGADO_TEST_PORT=str(port), JUZGADO_TEST_PASSWORD=secret)
         subprocess.run([args.maven, "-B", "-ntp", "verify"], cwd=project, env=env, check=True)
     finally:
