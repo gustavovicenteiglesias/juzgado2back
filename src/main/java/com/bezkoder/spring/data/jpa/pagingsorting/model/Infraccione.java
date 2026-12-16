@@ -1,7 +1,7 @@
 package com.bezkoder.spring.data.jpa.pagingsorting.model;
 
 import java.io.Serializable;
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import lombok.*;
@@ -82,7 +82,7 @@ public class Infraccione implements Serializable {
 
     private String intervino ;
 
-    @Column(name="titular_codigo_postal	")
+    @Column(name="titular_codigo_postal")
     private String cpTitular;
 
     @Column(name="titular_nombre")

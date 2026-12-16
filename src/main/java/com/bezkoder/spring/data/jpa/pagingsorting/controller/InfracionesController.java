@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import javax.transaction.Transactional;
+import jakarta.transaction.Transactional;
 
 import com.bezkoder.spring.data.jpa.pagingsorting.model.Convenio;
 import com.bezkoder.spring.data.jpa.pagingsorting.model.PagosCuotas;

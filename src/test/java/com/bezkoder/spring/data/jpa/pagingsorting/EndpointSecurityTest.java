@@ -11,7 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -41,12 +41,12 @@ class EndpointSecurityTest {
     @Autowired MockMvc mvc;
     @Autowired PasswordEncoder encoder;
     @Autowired ObjectMapper json;
-    @MockBean UserDetailsServiceImpl users;
-    @MockBean InfracionesRepository cases;
-    @MockBean EntregaRepository deliveries;
-    @MockBean PagosCuotasRepository payments;
-    @MockBean TutorialRepository tutorials;
-    @MockBean DataSource dataSource;
+    @MockitoBean UserDetailsServiceImpl users;
+    @MockitoBean InfracionesRepository cases;
+    @MockitoBean EntregaRepository deliveries;
+    @MockitoBean PagosCuotasRepository payments;
+    @MockitoBean TutorialRepository tutorials;
+    @MockitoBean DataSource dataSource;
 
     @Test
     void userCredentialsAreNotSerializedOrLogged() throws Exception {
@@ -83,7 +83,7 @@ class EndpointSecurityTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/tutorials").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
         mvc.perform(get("/api/dashboard").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
-        verifyZeroInteractions(users, tutorials);
+        verifyNoInteractions(users, tutorials);
     }
 
     @Test
@@ -112,7 +112,7 @@ class EndpointSecurityTest {
         for (String role : Arrays.asList("USER", "PRENSA", "MODERATOR")) {
             mvc.perform(request(method, path).with(user("demo").roles(role))).andExpect(status().isForbidden());
         }
-        verifyZeroInteractions(cases, deliveries);
+        verifyNoInteractions(cases, deliveries);
     }
 
     @ParameterizedTest
@@ -123,7 +123,7 @@ class EndpointSecurityTest {
         mvc.perform(get("/api" + path)).andExpect(status().isUnauthorized());
         mvc.perform(get("/api" + path).with(user("u").roles("USER"))).andExpect(status().isForbidden());
         mvc.perform(get("/api" + path).with(user("p").roles("PRENSA"))).andExpect(status().isForbidden());
-        verifyZeroInteractions(cases, payments, deliveries);
+        verifyNoInteractions(cases, payments, deliveries);
     }
 
     @Test

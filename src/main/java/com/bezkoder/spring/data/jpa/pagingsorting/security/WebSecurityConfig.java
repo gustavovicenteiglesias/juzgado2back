@@ -3,15 +3,15 @@ package com.bezkoder.spring.data.jpa.pagingsorting.security;
 import com.bezkoder.spring.data.jpa.pagingsorting.security.jwt.AuthEntryPointJwt;
 import com.bezkoder.spring.data.jpa.pagingsorting.security.jwt.AuthTokenFilter;
 import com.bezkoder.spring.data.jpa.pagingsorting.security.service.UserDetailsServiceImpl;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
-import org.springframework.security.config.annotation.method.configuration.EnableGlobalMethodSecurity;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configuration.WebSecurityConfigurerAdapter;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -26,32 +26,19 @@ import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
-@EnableGlobalMethodSecurity(
-		// securedEnabled = true,
-		// jsr250Enabled = true,
-		prePostEnabled = true)
-public class WebSecurityConfig extends WebSecurityConfigurerAdapter {
-	@Autowired
-	UserDetailsServiceImpl userDetailsService;
+@EnableMethodSecurity
+public class WebSecurityConfig {
+    @Bean
+    public AuthTokenFilter authenticationJwtTokenFilter() {
+        return new AuthTokenFilter();
+    }
 
-	@Autowired
-	private AuthEntryPointJwt unauthorizedHandler;
-
-	@Bean
-	public AuthTokenFilter authenticationJwtTokenFilter() {
-		return new AuthTokenFilter();
-	}
-
-	@Override
-	public void configure(AuthenticationManagerBuilder authenticationManagerBuilder) throws Exception {
-		authenticationManagerBuilder.userDetailsService(userDetailsService).passwordEncoder(passwordEncoder());
-	}
-
-	@Bean
-	@Override
-	public AuthenticationManager authenticationManagerBean() throws Exception {
-		return super.authenticationManagerBean();
-	}
+    @Bean
+    public AuthenticationManager authenticationManager(UserDetailsServiceImpl users, PasswordEncoder encoder) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(users);
+        provider.setPasswordEncoder(encoder);
+        return new ProviderManager(provider);
+    }
 
 	@Bean
 	public PasswordEncoder passwordEncoder() {
@@ -81,34 +68,38 @@ public class WebSecurityConfig extends WebSecurityConfigurerAdapter {
         return source;
     }
 
-    @Override
-    protected void configure(HttpSecurity http) throws Exception {
-        http.logout().disable().cors().and().csrf().disable()
-                .exceptionHandling().authenticationEntryPoint(unauthorizedHandler).and()
-                .sessionManagement().sessionCreationPolicy(SessionCreationPolicy.STATELESS).and()
-                .authorizeRequests()
-                .antMatchers(HttpMethod.POST, "/api/auth/signin").permitAll()
-                .antMatchers(HttpMethod.GET, "/api/test/all").permitAll()
-                .antMatchers(HttpMethod.GET, "/api/test/user").hasAnyRole("USER", "MODERATOR", "ADMIN")
-                .antMatchers(HttpMethod.GET, "/api/test/mod").hasRole("MODERATOR")
-                .antMatchers(HttpMethod.GET, "/api/test/admin").hasRole("ADMIN")
-                .antMatchers(HttpMethod.GET, "/api/test/prensa").hasRole("PRENSA")
-                .antMatchers(HttpMethod.GET,
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AuthEntryPointJwt unauthorizedHandler,
+                                                   AuthTokenFilter jwtFilter) throws Exception {
+        http.logout(logout -> logout.disable())
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                // Bearer only. Re-enable CSRF before introducing cookie-based sessions.
+                .csrf(csrf -> csrf.disable())
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorizedHandler))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.POST, "/api/auth/signin").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/test/all").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/test/user").hasAnyRole("USER", "MODERATOR", "ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/test/mod").hasRole("MODERATOR")
+                .requestMatchers(HttpMethod.GET, "/api/test/admin").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/test/prensa").hasRole("PRENSA")
+                .requestMatchers(HttpMethod.GET,
                         "/api/infraciones", "/api/infraciones/{id:[0-9]+}",
                         "/api/entregas", "/api/entregas/{id:[0-9]+}",
                         "/api/portada/*", "/api/cedula/*", "/api/cedulatitular/*",
                         "/api/oficio/*", "/api/convenio/*", "/api/recibo/*",
                         "/api/recibocuotas/*", "/api/recibocuotas/*/*", "/api/reciboanticipo/*")
                     .hasAnyRole("ADMIN", "MODERATOR")
-                .antMatchers(HttpMethod.POST, "/api/infraciones", "/api/infraciones/*/convenio")
+                .requestMatchers(HttpMethod.POST, "/api/infraciones", "/api/infraciones/*/convenio")
                     .hasRole("ADMIN")
-                .antMatchers(HttpMethod.PUT, "/api/infraciones/*", "/api/infraciones/*/entrega")
+                .requestMatchers(HttpMethod.PUT, "/api/infraciones/*", "/api/infraciones/*/entrega")
                     .hasRole("ADMIN")
-                .antMatchers(HttpMethod.DELETE, "/api/infraciones/*", "/api/infraciones/*/convenio")
+                .requestMatchers(HttpMethod.DELETE, "/api/infraciones/*", "/api/infraciones/*/convenio")
                     .hasRole("ADMIN")
                 // Registration, demo CRUD and unlisted operations are closed.
-                .anyRequest().denyAll();
+                .anyRequest().denyAll());
 
-        http.addFilterBefore(authenticationJwtTokenFilter(), UsernamePasswordAuthenticationFilter.class);
+        return http.addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class).build();
     }
 }
