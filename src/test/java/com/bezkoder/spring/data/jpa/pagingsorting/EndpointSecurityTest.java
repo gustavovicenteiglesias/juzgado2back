@@ -33,7 +33,6 @@ class EndpointSecurityTest {
     @MockitoBean InfracionesRepository cases;
     @MockitoBean EntregaRepository deliveries;
     @MockitoBean PagosCuotasRepository payments;
-    @MockitoBean TutorialRepository tutorials;
     @MockitoBean DataSource dataSource;
 
     @Test
@@ -86,7 +85,7 @@ class EndpointSecurityTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/tutorials").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
         mvc.perform(get("/api/dashboard").with(user("a").roles("ADMIN"))).andExpect(status().isForbidden());
-        verifyNoInteractions(users, tutorials);
+        verifyNoInteractions(users);
     }
 
     @Test

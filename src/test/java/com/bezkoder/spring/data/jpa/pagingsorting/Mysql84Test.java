@@ -291,7 +291,7 @@ class Mysql84Test {
                 select count(*) from information_schema.key_column_usage where table_schema=database()
                 and ((table_name='convenio' and referenced_table_name='infracciones')
                 or (table_name='pagos_cuotas' and referenced_table_name='convenio'))""", Integer.class));
-        assertEquals(1, sql.queryForObject("""
+        assertEquals(0, sql.queryForObject("""
                 select count(*) from information_schema.tables where table_schema=database()
                 and table_name='tutorials_seq'""", Integer.class));
         assertEquals("varchar", sql.queryForObject("""

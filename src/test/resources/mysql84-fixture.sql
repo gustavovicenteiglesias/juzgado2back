@@ -14,7 +14,7 @@ CREATE TABLE infracciones (
 CREATE TABLE convenio (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   anticipo FLOAT, cant_cuotas INT, valor_cuota FLOAT, nro_recibo BIGINT, estado BIT,
-  fk_infracciones BIGINT NOT NULL UNIQUE,
+  fk_infracciones BIGINT NOT NULL,
   FOREIGN KEY (fk_infracciones) REFERENCES infracciones(id)
 );
 CREATE TABLE pagos_cuotas (
@@ -39,7 +39,5 @@ CREATE TABLE user_roles (
   FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (role_id) REFERENCES roles(id)
 );
 CREATE TABLE tutorials (
-  id BIGINT PRIMARY KEY, title VARCHAR(255), description VARCHAR(255), published BIT NOT NULL
+  id BIGINT PRIMARY KEY, title VARCHAR(255), description VARCHAR(255), published BIT
 );
-CREATE TABLE tutorials_seq (next_val BIGINT NOT NULL);
-INSERT INTO tutorials_seq VALUES (1);
