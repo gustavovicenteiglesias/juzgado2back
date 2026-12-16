@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 
 import java.text.NumberFormat;
@@ -33,7 +34,6 @@ import net.sf.jasperreports.engine.JasperExportManager;
 import net.sf.jasperreports.engine.JasperFillManager;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
-import net.sf.jasperreports.engine.util.JRLoader;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -44,9 +44,6 @@ import org.springframework.web.server.ResponseStatusException;
 public class PdfController {
 	@Autowired
 	DataSource datasource;
-	
-	 @Autowired
-	    protected DataSource localDataSource;
 	 
 	 @Autowired
 		InfracionesRepository infracionesRepository;
@@ -54,13 +51,25 @@ public class PdfController {
     @Autowired
     PagosCuotasRepository pagosCuotasRepository;
 
+    private Infraccione requireInfraccion(Long id) {
+        return infracionesRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private JasperReport compile(String template) throws IOException, JRException {
+        try (InputStream stream = getClass().getResourceAsStream("/reports/" + template)) {
+            if (stream == null) {
+                throw new IOException("Missing report template: " + template);
+            }
+            return JasperCompileManager.compileReport(stream);
+        }
+    }
+
     @GetMapping(value = "/api/portada/{id}")
     public void getDocument(HttpServletResponse response, @PathVariable("id") Long id)
             throws IOException, JRException, SQLException {
 
-        Infraccione infraccion = infracionesRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Infracción no encontrada: " + id));
-        InputStream jasperStream = this.getClass().getResourceAsStream("/reports/PortadaJuzgado2.jrxml");
+        Infraccione infraccion = requireInfraccion(id);
 
         Map<String, Object> para = new HashMap<>();
         para.put("causa", infraccion.getCausa());
@@ -76,7 +85,7 @@ public class PdfController {
         para.put("acto_resolutorio", infraccion.getActoResolutorio());
         para.put("fecha", infraccion.getFecha());
 
-        JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+        JasperReport jasperReport = compile("PortadaJuzgado2.jrxml");
         JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para, new JREmptyDataSource());
 
         response.setContentType("application/pdf");
@@ -91,8 +100,7 @@ public class PdfController {
 	
 	public void getDocumentcedula(HttpServletResponse response,@PathVariable("id") Long id) throws IOException, JRException, SQLException {
 	
-		Infraccione infraccion= infracionesRepository.findById(id).get();
-		InputStream jasperStream = this.getClass().getResourceAsStream("/reports/Cedula2026.jrxml");
+		Infraccione infraccion= requireInfraccion(id);
 		Map <String,Object> para = new HashMap<>();
 		para.put("causa", infraccion.getCausa());
 		para.put("nombre", infraccion.getNombre());
@@ -106,14 +114,13 @@ public class PdfController {
 		para.put("provincia", infraccion.getProvincia());
 		para.put("codigo_postal", infraccion.getCodigoPostal());
 		
-		JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+		JasperReport jasperReport = compile("Cedula2026.jrxml");
 		JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para,new JREmptyDataSource());
 		
 		response.setContentType("application/pdf");
 		response.addHeader("Content-Disposition", "inline; filename=cedula"+id+".pdf;");
 		
-		final OutputStream outStream = response.getOutputStream();
-	    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
+		JasperExportManager.exportReportToPdfStream(jasperPrint, response.getOutputStream());
 	}
 
 
@@ -121,8 +128,7 @@ public class PdfController {
 
 public void getDocumentcedulaTitular(HttpServletResponse response,@PathVariable("id") Long id) throws IOException, JRException, SQLException {
 
-	Infraccione infraccion= infracionesRepository.findById(id).get();
-	InputStream jasperStream = this.getClass().getResourceAsStream("/reports/Cedula2026.jrxml");
+	Infraccione infraccion= requireInfraccion(id);
 	Map <String,Object> para = new HashMap<>();
 	para.put("causa", infraccion.getCausa());
 	para.put("nombre", infraccion.getNombreTitular());
@@ -136,14 +142,13 @@ public void getDocumentcedulaTitular(HttpServletResponse response,@PathVariable(
 	para.put("provincia", infraccion.getProvinciaTitular());
 	para.put("codigo_postal", infraccion.getCpTitular());
 	
-	JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+	JasperReport jasperReport = compile("Cedula2026.jrxml");
 	JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para,new JREmptyDataSource());
 	
 	response.setContentType("application/pdf");
 	response.addHeader("Content-Disposition", "inline; filename=cedulatitular"+id+".pdf;");
 	
-	final OutputStream outStream = response.getOutputStream();
-    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
+	JasperExportManager.exportReportToPdfStream(jasperPrint, response.getOutputStream());
 }
 
 @GetMapping(value = "/api/oficio/{id}")
@@ -152,36 +157,11 @@ public void getDocumentOficio(HttpServletResponse response, @PathVariable("id") 
 
     Infraccione infraccion = infracionesRepository.findWithEntregasById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Infracción no encontrada: " + id));
-    System.out.println("▶ Infracción ID: " + infraccion.getId());
-
-    if (infraccion.getEntregas() == null) {
-        System.out.println("❌ entregas = null");
-    } else if (infraccion.getEntregas().isEmpty()) {
-        System.out.println("⚠️ entregas VACÍAS");
-    } else {
-        System.out.println("✔ entregas encontradas:");
-        infraccion.getEntregas().forEach(e ->
-                System.out.println("   - Entrega ID=" + e.getId() + " | nombre='" + e.getNombre() + "'")
-        );
-    }
-
     // ✅ checks (boolean nunca-null)
     boolean colocarDominio   = hasEntrega(infraccion, "DOMINIO");
     boolean colocarEscape    = hasEntrega(infraccion, "ESCAPE");
     boolean colocarSeguridad = hasEntrega(infraccion, "SEGURIDAD");
     boolean porAcarreo       = hasEntrega(infraccion, "ACARREO");
-
-    System.out.println("▶ Checks calculados:");
-    System.out.println("   pColocarDominio   = " + colocarDominio);
-    System.out.println("   pColocarEscape    = " + colocarEscape);
-    System.out.println("   pColocarSeguridad = " + colocarSeguridad);
-    System.out.println("   pPorAcarreo       = " + porAcarreo);
-
-
-    InputStream jasperStream = this.getClass().getResourceAsStream("/reports/oficionuevo.jrxml");
-    if (jasperStream == null) {
-        throw new IllegalStateException("No se encontró /reports/oficio.jrxml en classpath");
-    }
 
     Map<String, Object> para = new HashMap<>();
     para.put("causa", infraccion.getCausa());
@@ -204,7 +184,7 @@ public void getDocumentOficio(HttpServletResponse response, @PathVariable("id") 
     // ✅ Observaciones específicas de entrega (tu nuevo campo)
     para.put("pObservaciones", safeString(infraccion.getObservacionesEntrega()));
 
-    JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+    JasperReport jasperReport = compile("oficionuevo.jrxml");
     JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para, new JREmptyDataSource());
 
     response.setContentType("application/pdf");
@@ -231,43 +211,15 @@ public void getDocumentOficio(HttpServletResponse response, @PathVariable("id") 
         return (s == null) ? "" : s;
     }
 
-/*public void getDocumentOficio(HttpServletResponse response,@PathVariable("id") Long id) throws IOException, JRException, SQLException {
-
-	Infraccione infraccion= infracionesRepository.findById(id).get();
-	InputStream jasperStream = this.getClass().getResourceAsStream("/reports/oficio.jrxml");
-	Map <String,Object> para = new HashMap<>();
-	para.put("causa", infraccion.getCausa());
-	para.put("nombre",infraccion.getNombreTitular());
-	para.put("acta", infraccion.getActa());
-	para.put("ley_ordenanza", infraccion.getLeyOrdenanza());
-	para.put("articulo", infraccion.getArticulo());
-	para.put("dominio",infraccion.getDominio());
-	para.put("fecha", infraccion.getFecha());
-	para.put("dni", infraccion.getDniTitular());
-	para.put("vehiculo", infraccion.getVehiculo());
-	para.put("motor", infraccion.getMotor());
-	para.put("chasis", infraccion.getChasis());
-	para.put("agente", infraccion.getAgente());
-	
-	JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
-	JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para,new JREmptyDataSource());
-	
-	response.setContentType("application/pdf");
-	response.addHeader("Content-Disposition", "inline; filename=cedulatitular"+id+".pdf;");
-	
-	final OutputStream outStream = response.getOutputStream();
-    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
-}*/
 
 @GetMapping(value = "/api/recibo/{id}")
 
 public void getDocumentrecibo(HttpServletResponse response,@PathVariable("id") Long id) throws IOException, JRException, SQLException {
-	Locale arg = new Locale("es", "AR");
+	Locale arg = Locale.forLanguageTag("es-AR");
 	Currency pesos = Currency.getInstance(arg);
 	NumberFormat pesoFormat = NumberFormat.getCurrencyInstance(arg);
-	Infraccione infraccion= infracionesRepository.findById(id).get();
+	Infraccione infraccion= requireInfraccion(id);
 	double valores= Float.parseFloat(infraccion.getValor());
-	InputStream jasperStream = this.getClass().getResourceAsStream("/reports/recibo.jrxml");
 	Map <String,Object> para = new HashMap<>();
 	para.put("causa", infraccion.getCausa());
 	para.put("nombre", infraccion.getNombre());
@@ -283,24 +235,23 @@ public void getDocumentrecibo(HttpServletResponse response,@PathVariable("id") L
 	para.put("valor", pesoFormat.format(valores));
 	
 	
-	JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+	JasperReport jasperReport = compile("recibo.jrxml");
 	JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para,new JREmptyDataSource());
 	
 	response.setContentType("application/pdf");
 	response.addHeader("Content-Disposition", "inline; filename=cedulatitular"+id+".pdf;");
 	
-	final OutputStream outStream = response.getOutputStream();
-    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
+	JasperExportManager.exportReportToPdfStream(jasperPrint, response.getOutputStream());
 }
 
 @GetMapping(value = "/api/recibocuotas/{id}")
 
 public void getDocumentreciboCuotas(HttpServletResponse response,@PathVariable("id") Long id) throws IOException, JRException, SQLException {
-	Locale arg = new Locale("es", "AR");
+	Locale arg = Locale.forLanguageTag("es-AR");
 	Currency pesos = Currency.getInstance(arg);
 	NumberFormat pesoFormat = NumberFormat.getCurrencyInstance(arg);
-	Infraccione infraccion= infracionesRepository.findById(id).get();
-	InputStream jasperStream = this.getClass().getResourceAsStream("/reports/recibo.jrxml");
+	Infraccione infraccion= requireInfraccion(id);
+    if (infraccion.getConvenio() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 	Map <String,Object> para = new HashMap<>();
 	para.put("causa", infraccion.getCausa());
 	para.put("nombre", infraccion.getNombre());
@@ -318,14 +269,13 @@ public void getDocumentreciboCuotas(HttpServletResponse response,@PathVariable("
 	
 	
 	
-	JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+	JasperReport jasperReport = compile("recibo.jrxml");
 	JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para,new JREmptyDataSource());
 	
 	response.setContentType("application/pdf");
 	response.addHeader("Content-Disposition", "inline; filename=cedulatitular"+id+".pdf;");
 	
-	final OutputStream outStream = response.getOutputStream();
-    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
+	JasperExportManager.exportReportToPdfStream(jasperPrint, response.getOutputStream());
 }
 
 @GetMapping(value = "/api/recibocuotas/{id}/{cuotaId}")
@@ -334,7 +284,7 @@ public void getDocumentreciboCuota(
         @PathVariable("id") Long id,
         @PathVariable("cuotaId") Long cuotaId
 ) throws IOException, JRException, SQLException {
-    Locale arg = new Locale("es", "AR");
+    Locale arg = Locale.forLanguageTag("es-AR");
     NumberFormat pesoFormat = NumberFormat.getCurrencyInstance(arg);
 
     Infraccione infraccion = infracionesRepository.findById(id)
@@ -349,7 +299,6 @@ public void getDocumentreciboCuota(
         throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La cuota no pertenece a la infraccion indicada");
     }
 
-    InputStream jasperStream = this.getClass().getResourceAsStream("/reports/recibo.jrxml");
     Map<String, Object> para = new HashMap<>();
     para.put("causa", infraccion.getCausa());
     para.put("nombre", infraccion.getNombre());
@@ -364,24 +313,23 @@ public void getDocumentreciboCuota(
     para.put("provincia", infraccion.getProvincia());
     para.put("valor", pesoFormat.format(infraccion.getConvenio().getValor_cuota()));
 
-    JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+    JasperReport jasperReport = compile("recibo.jrxml");
     JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para, new JREmptyDataSource());
 
     response.setContentType("application/pdf");
     response.addHeader("Content-Disposition", "inline; filename=recibo_cuota_" + cuotaId + ".pdf;");
 
-    final OutputStream outStream = response.getOutputStream();
-    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
+    JasperExportManager.exportReportToPdfStream(jasperPrint, response.getOutputStream());
 }
 
 @GetMapping(value = "/api/reciboanticipo/{id}")
 
 public void getDocumentreciboAnticipo(HttpServletResponse response,@PathVariable("id") Long id) throws IOException, JRException, SQLException {
-	Locale arg = new Locale("es", "AR");
+	Locale arg = Locale.forLanguageTag("es-AR");
 	Currency pesos = Currency.getInstance(arg);
 	NumberFormat pesoFormat = NumberFormat.getCurrencyInstance(arg);
-	Infraccione infraccion= infracionesRepository.findById(id).get();
-	InputStream jasperStream = this.getClass().getResourceAsStream("/reports/recibo.jrxml");
+	Infraccione infraccion= requireInfraccion(id);
+    if (infraccion.getConvenio() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 	Map <String,Object> para = new HashMap<>();
 	para.put("causa", infraccion.getCausa());
 	para.put("nombre", infraccion.getNombre());
@@ -399,21 +347,20 @@ public void getDocumentreciboAnticipo(HttpServletResponse response,@PathVariable
 	
 	
 	
-	JasperReport jasperReport = JasperCompileManager.compileReport(jasperStream);
+	JasperReport jasperReport = compile("recibo.jrxml");
 	JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para,new JREmptyDataSource());
 	
 	response.setContentType("application/pdf");
 	response.addHeader("Content-Disposition", "inline; filename=cedulatitular"+id+".pdf;");
 	
-	final OutputStream outStream = response.getOutputStream();
-    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
+	JasperExportManager.exportReportToPdfStream(jasperPrint, response.getOutputStream());
 }
 @GetMapping(value = "/api/convenio/{id}")
 
 public void getDocumentconvenio(HttpServletResponse response,@PathVariable("id") Long id) throws IOException, JRException, SQLException {
 
-	Infraccione infraccion= infracionesRepository.findById(id).get();
-	InputStream jasperStream = getClass().getResourceAsStream("/reports/Convenio.jrxml");
+	Infraccione infraccion= requireInfraccion(id);
+    if (infraccion.getConvenio() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 	Map <String,Object> para = new HashMap<>();
 	para.put("nro_causa", infraccion.getCausa());
 	para.put("nombre", infraccion.getNombre());
@@ -427,16 +374,17 @@ public void getDocumentconvenio(HttpServletResponse response,@PathVariable("id")
 	para.put("localidad", infraccion.getLocalidad());
 	para.put("provincia", infraccion.getProvincia());
 	para.put("valor", infraccion.getValor());
-	System.out.println(infraccion.getConvenio().getId());
 	
-	JasperReport jasperReport =JasperCompileManager.compileReport(jasperStream);// (JasperReport) JRLoader.loadObject(getClass().getResource("/reports/Convenio.jasper")); 
-	JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, para,datasource.getConnection());
+	JasperReport jasperReport = compile("Convenio.jrxml");
+	JasperPrint jasperPrint;
+    try (Connection connection = datasource.getConnection()) {
+        jasperPrint = JasperFillManager.fillReport(jasperReport, para, connection);
+    }
 	
 	response.setContentType("application/pdf");
 	response.addHeader("Content-Disposition", "inline; filename=cedulatitular"+id+".pdf;");
 	
-	final OutputStream outStream = response.getOutputStream();
-    JasperExportManager.exportReportToPdfStream(jasperPrint, outStream);
+	JasperExportManager.exportReportToPdfStream(jasperPrint, response.getOutputStream());
 }
 	
 }

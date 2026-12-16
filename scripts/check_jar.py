@@ -27,7 +27,9 @@ with ZipFile(jars[0]) as jar:
         values = [line.partition("=")[2].strip() for line in props
                   if line.partition("=")[0].strip() == name]
         check(values == ["${" + env + "}"], "Expected external configuration for " + name)
+    check(prefix + "reports/logo.png" in jar.namelist(), "Missing logo")
     for name in jar.namelist():
+        check(not name.endswith(".jasper"), "Legacy serialized report in JAR")
         check(not re.search(r"(?i)(^|/)(\.env[^/]*|[^/]*\.(p12|pem|key|jks|pfx|keystore|log))$", name),
               "Private file in application package")
         check(not re.search(r"(?i)/[^/]*log4j[^/]*\.jar$", name), "Log4j in runtime dependencies")

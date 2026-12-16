@@ -146,6 +146,31 @@ class EndpointSecurityTest {
     }
 
     @Test
+    void reportFailureClosesConnection() throws Exception {
+        Infraccione item = new Infraccione();
+        item.setId(1L);
+        Convenio agreement = new Convenio();
+        agreement.setId(4L);
+        item.setConvenio(agreement);
+        when(cases.findById(1L)).thenReturn(Optional.of(item));
+        var metadata = mock(java.sql.DatabaseMetaData.class);
+        when(metadata.getDatabaseProductName()).thenReturn("MySQL");
+        when(metadata.getDriverName()).thenReturn("MySQL Connector/J");
+        var connection = mock(java.sql.Connection.class, call -> {
+            if (call.getMethod().getName().equals("prepareStatement")) {
+                throw new java.sql.SQLException("synthetic failure");
+            }
+            return RETURNS_DEFAULTS.answer(call);
+        });
+        when(connection.getMetaData()).thenReturn(metadata);
+        when(dataSource.getConnection()).thenReturn(connection);
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(jakarta.servlet.ServletException.class,
+                () -> mvc.perform(get("/api/convenio/1").with(user("m").roles("MODERATOR"))));
+        verify(connection).close();
+        org.assertj.core.api.Assertions.assertThat(failure).hasRootCauseMessage("synthetic failure");
+    }
+
+    @Test
     void adminCannotRelinkOrDropInstallments() throws Exception {
         Infraccione item = new Infraccione();
         item.setId(1L);

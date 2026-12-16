@@ -36,8 +36,8 @@
 		<parameter name="ID_CONVENIO" class="java.lang.Long"/>
 		<parameter name="state" class="java.lang.String"/>
 		<queryString language="SQL">
-			<![CDATA[select  * from  juzgado2.pagos_cuotas C
-INNER JOIN  juzgado2.convenio N
+			<![CDATA[select  * from  pagos_cuotas C
+INNER JOIN  convenio N
 ON C.fk_convenio = N.id
 AND N.id=$P{ID_CONVENIO}]]>
 		</queryString>
@@ -78,7 +78,7 @@ AND N.id=$P{ID_CONVENIO}]]>
 	<parameter name="anticipo" class="java.lang.Float"/>
 	<parameter name="state" class="java.lang.String"/>
 	<queryString>
-		<![CDATA[select *from  juzgado2.pagos_cuotas]]>
+		<![CDATA[SELECT * FROM pagos_cuotas WHERE fk_convenio = $P{id_convenio} LIMIT 1]]>
 	</queryString>
 	<field name="id" class="java.lang.Long">
 		<property name="com.jaspersoft.studio.field.name" value="id"/>
@@ -120,7 +120,7 @@ AND N.id=$P{ID_CONVENIO}]]>
 					<property name="com.jaspersoft.studio.unit.width" value="px"/>
 					<property name="com.jaspersoft.studio.unit.height" value="px"/>
 				</reportElement>
-				<imageExpression><![CDATA["https://juzgado2.areco.gob.ar/logo100x100.png"]]></imageExpression>
+				<imageExpression><![CDATA["reports/logo.png"]]></imageExpression>
 			</image>
 			<staticText>
 				<reportElement x="130" y="29" width="430" height="73" uuid="c0f07aea-2f5e-4207-8b28-c79b4dda4dca"/>
