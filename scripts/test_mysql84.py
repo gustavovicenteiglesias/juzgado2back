@@ -29,11 +29,15 @@ with tempfile.TemporaryDirectory(prefix="juzgado-mysql-") as folder:
         port = probe.getsockname()[1]
     secret = secrets.token_hex(32)
     setup = work / "init.sql"
+    ddl = (project / "src/test/resources/mysql84-fixture.sql").read_text(encoding="utf-8")
+    statements = " ".join(line.strip() for line in ddl.splitlines() if not line.startswith("--"))
+    schema = "USE juzgado_test;\n" + statements.replace(";", ";\n")
     setup.write_text(
         f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{secrets.token_hex(32)}';\n"
         "CREATE DATABASE juzgado_test CHARACTER SET utf8mb4;\n"
+        f"{schema}"
         f"CREATE USER 'fixture'@'127.0.0.1' IDENTIFIED BY '{secret}';\n"
-        "GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON juzgado_test.* TO 'fixture'@'127.0.0.1';\n"
+        "GRANT SELECT,INSERT,UPDATE,DELETE ON juzgado_test.* TO 'fixture'@'127.0.0.1';\n"
         "GRANT SHUTDOWN ON *.* TO 'fixture'@'127.0.0.1';\n", encoding="ascii")
     server += [f"--basedir={home}", f"--datadir={work / 'data'}", f"--log-error={work / 'mysql.log'}",
                "--mysqlx=OFF", "--secure-file-priv=NULL", "--skip-log-bin"]

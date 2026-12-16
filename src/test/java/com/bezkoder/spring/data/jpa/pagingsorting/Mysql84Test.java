@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "server.address=127.0.0.1",
         "spring.datasource.url=jdbc:mysql://127.0.0.1:${JUZGADO_TEST_PORT}/juzgado_test?connectionTimeZone=UTC&sslMode=REQUIRED",
         "spring.datasource.username=fixture", "spring.datasource.password=${JUZGADO_TEST_PASSWORD}",
-        "spring.jpa.hibernate.ddl-auto=create-only", "spring.jpa.properties.hibernate.hbm2ddl.halt_on_error=true",
+        "spring.jpa.hibernate.ddl-auto=validate",
         "spring.datasource.hikari.maximum-pool-size=3", "spring.datasource.hikari.connection-timeout=3000"
 })
 @AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE)
@@ -109,6 +109,7 @@ class Mysql84Test {
         item.setFecha(Date.valueOf("2024-02-29"));
         item.setFechaResolucion(Date.valueOf("2024-03-01"));
         item.setActa("F-123");
+        item.setActoResolutorio("PRUEBA SIN VALIDEZ");
         item.setValor("100.50");
         item.setUnidadValor(1.25f);
         item.setDni("11111111");
