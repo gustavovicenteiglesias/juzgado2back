@@ -55,7 +55,53 @@ keytool -importcert -alias "$CA_ID" -file "$ROOT_PEM" -keystore rds.p12 -storety
 keytool -list -keystore rds.p12 -storetype PKCS12 -storepass:file RDS_STORE_PASSWORD
 ```
 
-Connector/J usa [VERIFY_IDENTITY](https://dev.mysql.com/doc/connector-j/en/connector-j-server-authentication.html) y el almacén específico de Hikari, sin fallback ni sustitución del truststore global de Google. Ante fallo de nombre o CA detener. Ensayar renovación con ambas raíces y retirar la anterior después del cambio.
+Connector/J usa [VERIFY_IDENTITY](https://dev.mysql.com/doc/connector-j/en/connector-j-server-authentication.html) y el almacén específico de Connector/J, sin fallback ni sustitución del truststore global de Google. Ante fallo de nombre o CA detener. Ensayar renovación con ambas raíces y retirar la anterior después del cambio.
+
+## Corrección de ensayo del 17/12/2026
+
+### TLS de RDS y eliminación del secreto de los logs
+
+Tratar la contraseña del PKCS12 incluida en la URL anterior como expuesta. Restringir acceso a logs del contenedor, agregadores, exportaciones y copias. Coordinar con el responsable la preservación de evidencia y el saneamiento según retención. Preparar un PKCS12 nuevo con las raíces verificadas y una contraseña distinta y exclusiva. Si hubo reutilización, evaluar y rotar también los secretos afectados. No es necesario sustituir una CA pública por la exposición de la contraseña del almacén de confianza. No compartir logs históricos sin depurar.
+
+Con el JAR de 3d2241c, MySQL 8.4.5 local y la misma raíz de laboratorio, el archivo original funcionó sin variables Hikari. Añadir sólo `SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT` reprodujo el error «no X.509 Trust Manager was found». El binder de Spring Boot 4.2.0 intenta resolver la propiedad anidada `spring.datasource.hikari.connection` e invoca `HikariDataSource.getConnection()` durante la configuración, antes de completar los parámetros del truststore. Con fallback desactivado, Connector/J no puede inicializar la validación en esa conexión. Cambiar a `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT` permitió conectar incluso con el JAR original. [Spring Boot documenta](https://docs.spring.io/spring-boot/reference/features/external-config.html#features.external-config.typesafe-configuration-properties.relaxed-binding.environment-variables) que los puntos se convierten en guiones bajos y los guiones se eliminan.
+
+Para la próxima intervención manual de ensayo, seguir estos pasos.
+
+1. Promover juntos la imagen backend corregida, compose.yaml y deploy/rds.properties. Conservar el SHA del frontend vigente. Quitar la sobreescritura provisional de spring.datasource.url y cualquier parámetro de contraseña en DB_URL, ficheros auxiliares, variables del stack o argumentos JVM. No usar el release anterior con la URL insegura como rollback.
+2. Verificar APP_RDS_ENABLED=true, la importación configtree y el montaje de rds.properties actualizado. Este archivo sólo indica la ruta absoluta de rds.p12. Verificar lectura del almacén y los secretos por UID 10001 sin imprimirlos. RDS_STORE_PASSWORD se lee de /run/secrets. Evitar que queden variables manuales de Hikari con separadores extra en el stack. El Compose usa los sufijos MAXIMUMPOOLSIZE, MINIMUMIDLE, CONNECTIONTIMEOUT, VALIDATIONTIMEOUT y MAXLIFETIME.
+3. Usar exclusivamente la URL generada por Compose con DNS nativo, puerto 3306, nombre de base alfanumérico con guion o guion bajo, sslMode=VERIFY_IDENTITY, connectionTimeZone=UTC y fallbackToSystemTrustStore=false, en ese orden. La configuración de RDS rechaza parámetros adicionales. Los límites se enlazan primero a HikariConfig, sin abrir conexiones. Las tres propiedades exactas trustCertificateKeyStoreUrl, trustCertificateKeyStoreType y trustCertificateKeyStorePassword se pasan por JDBC al driver. La contraseña no viaja en la URL, en las propiedades de diagnóstico de Hikari ni en el truststore global de Java.
+4. Validar con `docker compose --env-file release.env -f compose.yaml config -q`. Tras la recreación manual autorizada, comprobar apertura del pool, consulta real de lectura y TLS en el servidor. Confirmar que los logs nuevos no contienen el nombre del parámetro sensible ni valores de prueba. El endpoint público de salud por sí solo no verifica la base. No activar TRACE, depuración HTTP o volcados de configuración.
+
+### Diagnóstico seguro de Google OIDC
+
+El flujo conserva sesión local, cookie Secure/HttpOnly/SameSite=Lax, state, nonce, validación de firma, emisor, audiencia y expiración. El proveedor de Spring usa client_secret_basic, admitido por [Google](https://developers.google.com/identity/openid-connect/openid-connect). Se fija el endpoint anunciado https://oauth2.googleapis.com/token en lugar de la ruta anterior del proveedor predeterminado. El issuer sigue siendo https://accounts.google.com. No se hace una llamada adicional a UserInfo. Mantener el truststore del sistema para HTTPS de Google.
+
+Comprobar un cliente web del mismo ambiente, la pareja ID y secreto del mismo cliente, el callback exacto de la tabla y salida DNS/HTTPS desde la API hacia oauth2.googleapis.com y www.googleapis.com para el intercambio y las claves públicas. Confirmar también hora UTC sincronizada, cuenta de prueba habilitada en Google si corresponde y que Traefik entregue el callback al backend. No deshabilitar validaciones, reproducir callbacks, copiar códigos ni capturar cookies.
+
+En una sesión de navegador nueva iniciar desde /oauth2/authorization/google una sola vez. El navegador recibe el mismo error genérico. Para aislar eventos nuevos en el host autorizado, filtrar desde el inicio de la prueba sin mostrar el resto del log.
+
+```bash
+docker compose --env-file release.env -f compose.yaml logs --since 2m --no-log-prefix juzgado-api |
+  grep -oE 'oidc_denied phase=[A-Za-z0-9_]+( [a-z_]+=[A-Za-z0-9_]+)+'
+```
+
+| Señal | Interpretación y próximo control |
+|---|---|
+| session_state, authorization_request_not_found | La solicitud guardada falta o no coincide. Revisar session y cookie, redirecciones entre dominios, expiración, reinicios, varias réplicas o inicios simultáneos en pestañas. |
+| authorization, access_denied | Revisar consentimiento, elegibilidad de la cuenta y políticas del cliente en Google. |
+| client, client_registration_not_found | Revisar registro google y ruta del callback. |
+| token_exchange, invalid_client o nested_error=invalid_client | Verificar pareja ID y secreto, versión del montaje y caracteres sobrantes. Un 401 puede llegar envuelto como invalid_token_response. |
+| token_exchange, invalid_grant | Iniciar flujo nuevo y verificar callback, cliente y vigencia o reutilización del código. |
+| invalid_token_response y raíz de red o TLS | Revisar DNS, salida, proxy y confianza de la JVM. No aplicar el almacén específico de RDS a Google. |
+| id_token, invalid_id_token | JwtValidationException orienta a emisor, audiencia o tiempo. BadJWSException orienta a firma. Revisar JWKS y conectividad si la causa es de red. |
+| id_token, invalid_nonce | Revisar continuidad del inicio de sesión y pestañas concurrentes. No omitir nonce. |
+| login_denied en lugar de oidc_denied | La validación de Google terminó. Recién entonces revisar habilitación, vínculo local y permisos. |
+
+exception, cause y root contienen sólo tipos de excepción. http_status=0 significa que la excepción no expuso un estado HTTP. session y cookie son indicadores booleanos observados al fallar. Los códigos no reconocidos se sustituyen por other. No se imprimen mensajes, trazas, respuestas del proveedor, URLs, identificadores de sesión ni claims. En un 401 del intercambio sólo se admite un código del catálogo extraído de un JSON acotado. Sin evidencia del callback de ensayo no se atribuye una causa concreta al fallo de Google.
+
+### Regresión local
+
+Con el laboratorio de [etapa 8](etapa8-dockerizacion.md), reconstruir tests y api antes de ejecutar la suite sobre MySQL sintético nuevo. Las 74 pruebas cubren los 63 casos anteriores, errores 400 y 401 de intercambio, sesión ausente, state, nonce, firma, código hostil, secreto con caracteres reservados, URL insegura, almacén ausente y carga de límites sin conexión anticipada. Adicionalmente se verificó en Linux el JAR contra MySQL TLS con raíz privada de laboratorio, nombre correcto y nombre incorrecto. El segundo fue rechazado. No se usaron credenciales ni infraestructura de ensayo.
 
 ## Arranque y aceptación
 
