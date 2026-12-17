@@ -1,0 +1,123 @@
+name: juzgado-lab8
+services:
+  mysql:
+    image: mysql:8.4.5@sha256:679e7e924f38a3cbb62a3d7df32924b83f7321a602d3f9f967c01b3df18495d6
+    command: ["--default-time-zone=+00:00", "--mysqlx=OFF", "--skip-log-bin", "--innodb-buffer-pool-size=128M"]
+    environment:
+      MYSQL_DATABASE: juzgado_test
+      MYSQL_USER: fixture
+      MYSQL_PASSWORD_FILE: /run/secrets/DB_PASSWORD
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/MYSQL_ROOT_PASSWORD
+    secrets: [DB_PASSWORD, MYSQL_ROOT_PASSWORD]
+    tmpfs: [/var/lib/mysql:size=1g]
+    volumes:
+      - ./src/test/resources/mysql84-fixture.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/V005__google_identity.sql:/docker-entrypoint-initdb.d/02-oidc.sql:ro
+      - ./sql/V007__dashboard_dates.sql:/docker-entrypoint-initdb.d/03-index.sql:ro
+      - ./deploy/lab/demo.sql:/docker-entrypoint-initdb.d/04-demo.sql:ro
+      - ./src/test/resources/mysql84-fixture.sql:/lab/schema.sql:ro
+      - ./src/test/resources/dashboard-volume.sql:/lab/volume.sql:ro
+      - ./sql/V005__google_identity.sql:/lab/v005.sql:ro
+      - ./sql/V007__dashboard_dates.sql:/lab/v007.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /run/secrets/DB_PASSWORD) mysql --protocol=tcp -h127.0.0.1 -ufixture -Nse 'SELECT COUNT(*) FROM juzgado_demo.users' | grep -qx 1"]
+      interval: 5s
+      start_period: 60s
+      timeout: 5s
+      retries: 10
+    networks: [private]
+
+  tests:
+    profiles: [verify]
+    image: juzgado8-tests:local
+    build: { context: ., target: tests }
+    depends_on:
+      mysql: { condition: service_healthy }
+    network_mode: service:mysql
+    secrets: [DB_PASSWORD]
+    environment:
+      JUZGADO_TEST_PORT: "3306"
+      JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=2 -Xmx768m -Djava.awt.headless=true"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export JUZGADO_TEST_PASSWORD=$$(cat /run/secrets/DB_PASSWORD)
+        ./mvnw -o -B -ntp verify
+        cp -r target/pdf-samples target/dashboard /results/
+    volumes:
+      - ./target/lab8/results:/results
+
+  oidc:
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    user: node
+    command: ["node", "/provider.mjs"]
+    volumes:
+      - ./deploy/lab/provider.mjs:/provider.mjs:ro
+    secrets: [GOOGLE_CLIENT_SECRET]
+    networks: [private]
+
+  api:
+    build: { context: ., target: lab }
+    image: juzgado8-lab:local
+    mem_limit: 1g
+    cpus: 1.25
+    read_only: true
+    tmpfs: ["/tmp:size=128m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 40s
+    depends_on:
+      mysql: { condition: service_healthy }
+      oidc: { condition: service_started }
+    environment:
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      GOOGLE_CLIENT_ID: local-lab
+      SERVER_TOMCAT_THREADS_MAX: "24"
+      PUBLIC_URL: https://localhost:18443
+      DB_URL: jdbc:mysql://mysql:3306/juzgado_demo?sslMode=REQUIRED&connectionTimeZone=UTC
+      DB_USERNAME: fixture
+      TRUSTED_PROXY_REGEX: '^192[.]0[.]2[.]10$'
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "6"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: "15000"
+    secrets: [GOOGLE_CLIENT_SECRET, DB_PASSWORD]
+    networks: [private]
+
+  web:
+    image: juzgado8-web:local
+    build: { context: ../juzgadoFront2026 }
+    mem_limit: 64m
+    cpus: 0.25
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [private]
+
+  edge:
+    image: traefik:v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+    command: ["--entrypoints.websecure.address=:8443", "--providers.file.filename=/etc/traefik/lab.yml", "--global.sendanonymoususage=false", "--global.checknewversion=false"]
+    ports: ["127.0.0.1:18443:8443"]
+    volumes:
+      - ./deploy/lab/edge.yml:/etc/traefik/lab.yml:ro
+    secrets: [local.crt, local.key]
+    networks:
+      private: { ipv4_address: 192.0.2.10 }
+      ingress: {}
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+
+networks:
+  private:
+    internal: true
+    ipam:
+      config: [{ subnet: 192.0.2.0/24 }]
+  ingress: {}
+
+secrets:
+  DB_PASSWORD: { file: ./target/lab8/private/DB_PASSWORD }
+  GOOGLE_CLIENT_SECRET: { file: ./target/lab8/private/GOOGLE_CLIENT_SECRET }
+  MYSQL_ROOT_PASSWORD: { file: ./target/lab8/private/MYSQL_ROOT_PASSWORD }
+  local.key: { file: ./target/lab8/private/local.key }
+  local.crt: { file: ./target/lab8/private/local.crt }

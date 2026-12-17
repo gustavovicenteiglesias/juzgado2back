@@ -1,0 +1,31 @@
+tls:
+  certificates:
+    - certFile: /run/secrets/local.crt
+      keyFile: /run/secrets/local.key
+http:
+  routers:
+    lab-api:
+      rule: Host(`localhost`) && (Path(`/api`) || Path(`/oauth2`) || Path(`/login/oauth2`) || PathPrefix(`/api/`) || PathPrefix(`/oauth2/`) || PathPrefix(`/login/oauth2/`))
+      priority: 200
+      tls: {}
+      service: api
+    lab-provider:
+      rule: Host(`localhost`) && Path(`/mock/authorize`)
+      priority: 300
+      tls: {}
+      service: provider
+    lab-web:
+      rule: Host(`localhost`)
+      priority: 10
+      tls: {}
+      service: web
+  services:
+    api:
+      loadBalancer:
+        servers: [{url: "http://api:8080"}]
+    web:
+      loadBalancer:
+        servers: [{url: "http://web:8080"}]
+    provider:
+      loadBalancer:
+        servers: [{url: "http://oidc:9000"}]
