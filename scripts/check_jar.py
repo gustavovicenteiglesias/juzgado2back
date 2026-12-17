@@ -21,7 +21,7 @@ settings = {
     "app.google.client-secret": "GOOGLE_CLIENT_SECRET",
     "app.public-url": "PUBLIC_URL",
 }
-markers = [os.environ[key].encode() for key in settings.values() if os.environ.get(key)]
+markers = [os.environ[key].encode() for key in [*settings.values(), "RDS_STORE_PASSWORD"] if os.environ.get(key)]
 with ZipFile(jars[0]) as jar:
     prefix = "BOOT-INF/classes/"
     props = jar.read(prefix + "application.properties").decode().splitlines()

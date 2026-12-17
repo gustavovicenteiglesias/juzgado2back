@@ -22,17 +22,18 @@ services:
     tmpfs: ["/tmp:size=128m,mode=1777"]
     environment:
       SPRING_CONFIG_IMPORT: "configtree:/run/secrets/,file:/etc/juzgado/rds.properties"
+      APP_RDS_ENABLED: "true"
       DB_URL: "jdbc:mysql://${RDS_ENDPOINT:?DNS nativo de RDS}:3306/${DB_NAME:?base de datos}?sslMode=VERIFY_IDENTITY&connectionTimeZone=UTC&fallbackToSystemTrustStore=false"
       DB_USERNAME: ${DB_USERNAME:?usuario de aplicacion}
       PUBLIC_URL: "https://${JUZGADO_HOST:?dominio requerido}"
       TRUSTED_PROXY_REGEX: ${TRUSTED_PROXY_REGEX:?ip exacta de Traefik}
       SESSION_SECURE: "true"
       SESSION_TIMEOUT: ${SESSION_TIMEOUT:-30m}
-      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "${DB_POOL_MAX:-6}"
-      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
-      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: "15000"
-      SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT: "2000"
-      SPRING_DATASOURCE_HIKARI_MAX_LIFETIME: "1500000"
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "${DB_POOL_MAX:-6}"
+      SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: "1"
+      SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT: "15000"
+      SPRING_DATASOURCE_HIKARI_VALIDATIONTIMEOUT: "2000"
+      SPRING_DATASOURCE_HIKARI_MAXLIFETIME: "1500000"
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       SERVER_TOMCAT_THREADS_MAX: "${API_THREADS:-24}"
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=${HEAP_PERCENT:-55} -XX:InitialRAMPercentage=12 -XX:ActiveProcessorCount=2 -Djava.awt.headless=true -Duser.home=/tmp -XX:+ExitOnOutOfMemoryError"
