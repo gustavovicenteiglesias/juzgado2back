@@ -1,0 +1,82 @@
+name: ${JUZGADO_PROJECT:?nombre unico requerido}
+x-policy: &policy
+  platform: linux/amd64
+  restart: unless-stopped
+  pull_policy: never
+  networks: [proxy]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  juzgado-api:
+    <<: *policy
+    image: juzgado-api:${BACKEND_SHA:?commit del backend}
+    mem_limit: ${API_MEMORY:-1g}
+    memswap_limit: ${API_MEMORY:-1g}
+    cpus: ${API_CPUS:-1.25}
+    stop_grace_period: 40s
+    tmpfs: ["/tmp:size=128m,mode=1777"]
+    environment:
+      SPRING_CONFIG_IMPORT: "configtree:/run/secrets/,file:/etc/juzgado/rds.properties"
+      DB_URL: "jdbc:mysql://${RDS_ENDPOINT:?DNS nativo de RDS}:3306/${DB_NAME:?base de datos}?sslMode=VERIFY_IDENTITY&connectionTimeZone=UTC&fallbackToSystemTrustStore=false"
+      DB_USERNAME: ${DB_USERNAME:?usuario de aplicacion}
+      PUBLIC_URL: "https://${JUZGADO_HOST:?dominio requerido}"
+      TRUSTED_PROXY_REGEX: ${TRUSTED_PROXY_REGEX:?ip exacta de Traefik}
+      SESSION_SECURE: "true"
+      SESSION_TIMEOUT: ${SESSION_TIMEOUT:-30m}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "${DB_POOL_MAX:-6}"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: "15000"
+      SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT: "2000"
+      SPRING_DATASOURCE_HIKARI_MAX_LIFETIME: "1500000"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      SERVER_TOMCAT_THREADS_MAX: "${API_THREADS:-24}"
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=${HEAP_PERCENT:-55} -XX:InitialRAMPercentage=12 -XX:ActiveProcessorCount=2 -Djava.awt.headless=true -Duser.home=/tmp -XX:+ExitOnOutOfMemoryError"
+    volumes:
+      - ./deploy/rds.properties:/etc/juzgado/rds.properties:ro
+      - ${SECRETS_DIR:?directorio protegido}/rds.p12:/etc/juzgado/rds.p12:ro
+    secrets: [DB_PASSWORD, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, RDS_STORE_PASSWORD]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-api.rule=Host(`${JUZGADO_HOST}`) && (Path(`/api`) || PathPrefix(`/api/`) || Path(`/oauth2`) || PathPrefix(`/oauth2/`) || Path(`/login/oauth2`) || PathPrefix(`/login/oauth2/`))"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-api.priority=200"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-api.entrypoints=websecure"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-api.tls=true"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-api.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-api.service=${JUZGADO_PROJECT}-api"
+      - "traefik.http.services.${JUZGADO_PROJECT}-api.loadbalancer.server.port=8080"
+
+  juzgado-web:
+    <<: *policy
+    image: juzgado-web:${FRONTEND_SHA:?commit del frontend}
+    mem_limit: ${WEB_MEMORY:-64m}
+    cpus: ${WEB_CPUS:-0.25}
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    depends_on:
+      juzgado-api: { condition: service_healthy }
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-web.rule=Host(`${JUZGADO_HOST}`)"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-web.priority=10"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-web.entrypoints=websecure"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-web.tls=true"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-web.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.${JUZGADO_PROJECT}-web.service=${JUZGADO_PROJECT}-web"
+      - "traefik.http.services.${JUZGADO_PROJECT}-web.loadbalancer.server.port=8080"
+
+networks:
+  proxy:
+    external: true
+    name: proxy
+
+secrets:
+  DB_PASSWORD: { file: "${SECRETS_DIR}/DB_PASSWORD" }
+  GOOGLE_CLIENT_ID: { file: "${SECRETS_DIR}/GOOGLE_CLIENT_ID" }
+  GOOGLE_CLIENT_SECRET: { file: "${SECRETS_DIR}/GOOGLE_CLIENT_SECRET" }
+  RDS_STORE_PASSWORD: { file: "${SECRETS_DIR}/RDS_STORE_PASSWORD" }

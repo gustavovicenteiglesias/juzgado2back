@@ -1,0 +1,10 @@
+# Optional overlay for a separately built REPORT_FONT=Arial image.
+services:
+  juzgado-api:
+    volumes:
+      - type: bind
+        source: ${ARIAL_DIR:?directorio de fuentes autorizado}
+        target: /usr/local/share/fonts/municipal
+        read_only: true
+        bind:
+          create_host_path: false
