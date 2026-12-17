@@ -37,6 +37,41 @@ class EndpointSecurityTest {
     @MockitoBean DataSource dataSource;
 
     @Test
+    void missingSessionIsDiagnosedWithoutExposingCallback() throws Exception {
+        try (var capture = new AuditCapture()) {
+            mvc.perform(get("https://localhost/login/oauth2/code/google").secure(true)
+                            .param("state", "marker-state").param("code", "marker-code"))
+                    .andExpect(redirectedUrl("/login?error=access"));
+            var line = capture.text();
+            org.junit.jupiter.api.Assertions.assertTrue(line.contains("phase=session_state")
+                    && line.contains("oauth_error=authorization_request_not_found") && line.contains("session=false"));
+            org.junit.jupiter.api.Assertions.assertFalse(line.contains("marker"));
+            verifyNoInteractions(users);
+        }
+    }
+
+    @Test
+    void untrustedProviderErrorCannotInjectLogContent() throws Exception {
+        var start = mvc.perform(get("https://localhost/oauth2/authorization/google").secure(true)).andReturn();
+        var session = (org.springframework.mock.web.MockHttpSession) start.getRequest().getSession(false);
+        var params = org.springframework.web.util.UriComponentsBuilder
+                .fromUriString(start.getResponse().getRedirectedUrl()).build().getQueryParams();
+        var state = java.net.URLDecoder.decode(params.getFirst("state"), java.nio.charset.StandardCharsets.UTF_8);
+        try (var capture = new AuditCapture()) {
+            mvc.perform(get("https://localhost/login/oauth2/code/google").secure(true).session(session)
+                            .param("state", state).param("error", "marker@example.invalid\r\nforged")
+                            .param("error_description", "marker-description"))
+                    .andExpect(redirectedUrl("/login?error=access"));
+            var line = capture.text();
+            org.junit.jupiter.api.Assertions.assertTrue(line.contains("oauth_error=other"));
+            org.junit.jupiter.api.Assertions.assertFalse(line.contains("marker") || line.contains(state)
+                    || line.contains("forged"));
+            org.junit.jupiter.api.Assertions.assertTrue(session.isInvalid());
+            verifyNoInteractions(users);
+        }
+    }
+
+    @Test
     void userCredentialsAreNotSerializedOrLogged() throws Exception {
         String marker = UUID.randomUUID().toString();
         User account = new User("demo", "demo@example.invalid", marker);

@@ -31,7 +31,8 @@ final class MockGoogle implements AutoCloseable {
                 };
                 byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, bytes.length);
+                int status = value.contains("invalid_client") ? 401 : value.contains("invalid_grant") ? 400 : 200;
+                exchange.sendResponseHeaders(status, bytes.length);
                 exchange.getResponseBody().write(bytes);
             }
         });
@@ -48,6 +49,12 @@ final class MockGoogle implements AutoCloseable {
     }
 
     void issue(String email, String sub, String nonce, String variant) throws Exception {
+        if (variant.equals("token_error") || variant.equals("grant_error")) {
+            answer = """
+                    {"error":"%s","error_description":"sensitive-marker@example.invalid"}
+                    """.formatted(variant.equals("token_error") ? "invalid_client" : "invalid_grant");
+            return;
+        }
         Instant now = Instant.now();
         var claims = new JWTClaimsSet.Builder()
                 .issuer(variant.equals("issuer") ? "https://invalid.example" : "https://accounts.google.com")

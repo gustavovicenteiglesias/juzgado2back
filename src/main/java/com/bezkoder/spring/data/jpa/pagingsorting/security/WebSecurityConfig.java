@@ -32,6 +32,7 @@ public class WebSecurityConfig {
         }
         var google = CommonOAuth2Provider.GOOGLE.getBuilder("google")
                 .clientId(id).clientSecret(secret).scope("openid", "email", "profile")
+                .tokenUri("https://oauth2.googleapis.com/token")
                 .issuerUri("https://accounts.google.com")
                 .redirectUri(origin + "/login/oauth2/code/google").build();
         return new InMemoryClientRegistrationRepository(google);
@@ -50,7 +51,7 @@ public class WebSecurityConfig {
                                 new DefaultOidcUser(java.util.List.of(), request.getIdToken())))
                         .successHandler(sessions::login)
                         .failureHandler((request, response, failure) -> {
-                            SessionAccess.audit.warn("oidc_denied");
+                            OidcFailure.log(request, failure);
                             SessionAccess.reject(request, response);
                         }))
                 .logout(logout -> logout.logoutUrl("/api/auth/logout")

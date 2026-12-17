@@ -173,6 +173,30 @@ class Mysql84Test {
                 Integer.class, reason));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "token_error,token_exchange,invalid_token_response",
+            "grant_error,token_exchange,invalid_grant",
+            "nonce,id_token,invalid_nonce",
+            "signature,id_token,invalid_id_token",
+            "state,session_state,authorization_request_not_found"
+    })
+    void diagnosesProviderFailureWithoutRecordingPayload(String variant, String phase, String code) throws Exception {
+        try (var capture = new AuditCapture()) {
+            login("sensitive-marker", "hidden-subject", variant, false);
+            var line = capture.text();
+            assertTrue(line.contains("oidc_denied phase=" + phase));
+            assertTrue(line.contains("exception=OAuth2AuthenticationException"));
+            assertTrue(line.contains("oauth_error=" + code));
+            if (variant.equals("token_error")) {
+                assertTrue(line.contains("http_status=401") && line.contains("nested_error=invalid_client"));
+            }
+            assertTrue(line.contains("session=true"));
+            assertFalse(line.contains("sensitive-marker") || line.contains("hidden-subject")
+                    || line.contains("synthetic") || line.contains("eyJ") || line.contains("example.invalid"));
+        }
+    }
+
     @Test
     void controlledLinkAndRevocation() throws Exception {
         var account = authorize("reader", ERole.ROLE_MODERATOR);
