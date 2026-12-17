@@ -28,8 +28,19 @@ public interface InfracionesRepository extends JpaRepository<Infraccione,Long> {
 	List<Infraccione> findByDominioContaining(String dominio, Sort sort);
 	List<Infraccione> findByCausaContaining(String causa, Sort sort);
 	
-	@Query(value = "SELECT * FROM infracciones ORDER BY id DESC LIMIT 1", nativeQuery = true)
-	Optional<Infraccione> findByLastCausa();
+    @Query(value = "SELECT id FROM infracciones ORDER BY id LIMIT 1 FOR UPDATE", nativeQuery = true)
+    Optional<Long> bloquearNumeracion();
+
+    // Compare canonical digits by length and then lexically, without a lossy SQL numeric cast.
+    @Query(value = """
+            SELECT TRIM(LEADING '0' FROM TRIM(causa)) AS numero
+            FROM infracciones
+            WHERE TRIM(causa) NOT REGEXP '[^0-9]' AND TRIM(causa) REGEXP '[1-9]'
+            ORDER BY CHAR_LENGTH(numero) DESC, numero DESC
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<String> mayorCausaNumerica();
+
     @EntityGraph(attributePaths = {"entregas"})
     Optional<Infraccione> findWithEntregasById(Long id);
 

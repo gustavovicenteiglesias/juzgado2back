@@ -32,6 +32,7 @@ class EndpointSecurityTest {
     @MockitoBean com.bezkoder.spring.data.jpa.pagingsorting.dashboard.DashboardService dashboard;
     @Autowired ObjectMapper json;
     @MockitoBean InfracionesRepository cases;
+    @MockitoBean com.bezkoder.spring.data.jpa.pagingsorting.service.AltaInfraccion alta;
     @MockitoBean EntregaRepository deliveries;
     @MockitoBean PagosCuotasRepository payments;
     @MockitoBean DataSource dataSource;

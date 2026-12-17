@@ -2,6 +2,7 @@ package com.bezkoder.spring.data.jpa.pagingsorting;
 
 import com.bezkoder.spring.data.jpa.pagingsorting.model.*;
 import com.bezkoder.spring.data.jpa.pagingsorting.repository.*;
+import com.bezkoder.spring.data.jpa.pagingsorting.service.AltaInfraccion;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import com.zaxxer.hikari.HikariDataSource;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.hikari.maximum-pool-size=3", "spring.datasource.hikari.connection-timeout=3000"
 })
 @AutoConfigureMockMvc(printOnlyOnFailure = false, print = org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint.NONE)
+@org.junit.jupiter.api.TestMethodOrder(org.junit.jupiter.api.MethodOrderer.OrderAnnotation.class)
 class Mysql84Test {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -278,6 +280,118 @@ class Mysql84Test {
         mvc.perform(post("/api/auth/signin")).andExpect(status().isUnauthorized());
     }
 
+    private org.springframework.test.web.servlet.ResultActions alta(String body) throws Exception {
+        return mvc.perform(post("/api/infraciones").with(user("alta").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(body));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(1)
+    @org.springframework.transaction.annotation.Transactional
+    void primeraCausaIgnoraIdentificadoresDelCliente() throws Exception {
+        assertEquals(0, cases.count());
+        alta("""
+                {"id":99999,"causa":"777","acta":"LAB-INICIAL"}
+                """).andExpect(status().isCreated()).andExpect(jsonPath("$.causa").value("1"))
+                .andExpect(jsonPath("$.acta").value("LAB-INICIAL"));
+        assertEquals("1", sql.queryForObject("SELECT causa FROM infracciones", String.class));
+        assertFalse(cases.existsById(99999L));
+        alta("{}").andExpect(status().isCreated()).andExpect(jsonPath("$.causa").value("2"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(2)
+    @org.springframework.transaction.annotation.Transactional
+    void ignoraHistoricasInvalidasSinReescribirlas() throws Exception {
+        var originales = java.util.Arrays.asList(null, "", "   ", "0", "12/2025", "45A", "-10", "1.2", "9e8");
+        for (String causa : originales) sql.update("INSERT INTO infracciones(causa) VALUES (?)", causa);
+        alta("{}").andExpect(status().isCreated()).andExpect(jsonPath("$.causa").value("1"));
+        assertEquals(originales, sql.queryForList("SELECT causa FROM infracciones ORDER BY id LIMIT 9", String.class));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(3)
+    @org.springframework.transaction.annotation.Transactional
+    void conservaDuplicadosYCerosYComparaPorValorNumerico() throws Exception {
+        var originales = java.util.Arrays.asList("9", " 00100 ", "99", "99", "00000002", "7", "1000bis", null);
+        for (String causa : originales) sql.update("INSERT INTO infracciones(causa) VALUES (?)", causa);
+        alta("{}").andExpect(status().isCreated()).andExpect(jsonPath("$.causa").value("101"));
+        assertEquals(originales, sql.queryForList("SELECT causa FROM infracciones ORDER BY id LIMIT 8", String.class));
+        sql.update("INSERT INTO infracciones(causa) VALUES (?)", "9".repeat(80));
+        alta("{}").andExpect(status().isCreated()).andExpect(jsonPath("$.causa").value("1" + "0".repeat(80)));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(4)
+    @org.springframework.transaction.annotation.Transactional
+    void noDesbordaLaColumnaNiReiniciaLaNumeracion() throws Exception {
+        sql.update("INSERT INTO infracciones(causa) VALUES (?)", "9".repeat(255));
+        alta("{}").andExpect(status().isConflict());
+        assertEquals(1, cases.count());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(5)
+    void errorDePersistenciaRevierteElAltaSinExponerDatos() throws Exception {
+        long before = cases.count();
+        alta(json.writeValueAsString(java.util.Map.of("acta", "X".repeat(256))))
+                .andExpect(status().isInternalServerError()).andExpect(content().string(""));
+        assertEquals(before, cases.count());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(6)
+    void altasSimultaneasEnBaseVacia() throws Exception {
+        assertEquals(0, cases.count());
+        var salida = new java.util.concurrent.CyclicBarrier(8);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            var altas = new java.util.ArrayList<java.util.concurrent.Future<String>>();
+            for (int i = 0; i < 8; i++) {
+                altas.add(executor.submit(() -> {
+                    salida.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    var response = alta("{\"acta\":\"LAB-CONCURRENTE\"}").andExpect(status().isCreated())
+                            .andReturn().getResponse();
+                    return json.readTree(response.getContentAsByteArray()).required("causa").asString();
+                }));
+            }
+            var numeros = new java.util.HashSet<String>();
+            for (var result : altas) numeros.add(result.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(java.util.Set.of("1", "2", "3", "4", "5", "6", "7", "8"), numeros);
+            assertEquals(8, sql.queryForObject("SELECT COUNT(DISTINCT causa) FROM infracciones", Integer.class));
+        } finally {
+            sql.update("DELETE FROM infracciones WHERE acta='LAB-CONCURRENTE'");
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(7)
+    void dosServiciosIndependientesCoordinanPorInnoDb() throws Exception {
+        assertEquals(0, cases.count());
+        sql.update("INSERT INTO infracciones(causa, acta) VALUES ('41', 'LAB-BLOQUEO')");
+        var uno = new AltaInfraccion(cases, transactions.getTransactionManager());
+        var dos = new AltaInfraccion(cases, transactions.getTransactionManager());
+        var inicio = new java.util.concurrent.CyclicBarrier(2);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            for (int i = 0; i < 5; i++) {
+                var resultados = new java.util.ArrayList<java.util.concurrent.Future<String>>();
+                for (var servicio : List.of(uno, dos)) {
+                    resultados.add(executor.submit(() -> {
+                        var nueva = new Infraccione();
+                        nueva.setActa("LAB-BLOQUEO");
+                        inicio.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                        return servicio.guardar(nueva).getCausa();
+                    }));
+                }
+                int esperado = 42 + i * 2;
+                assertEquals(java.util.Set.of(String.valueOf(esperado), String.valueOf(esperado + 1)),
+                        java.util.Set.of(resultados.get(0).get(), resultados.get(1).get()));
+            }
+            assertEquals(11, sql.queryForObject("SELECT COUNT(DISTINCT causa) FROM infracciones", Integer.class));
+        } finally {
+            sql.update("DELETE FROM infracciones WHERE acta='LAB-BLOQUEO'");
+        }
+    }
+
     private Infraccione fixture(String cause) {
         var item = new Infraccione();
         item.setCausa(cause);
@@ -329,7 +443,7 @@ class Mysql84Test {
         transactions.executeWithoutResult(status -> {
             var item = fixture("100");
             assertTrue(item.getId() > 0);
-            assertEquals(item.getId(), cases.findByLastCausa().orElseThrow().getId());
+            assertTrue(cases.existsById(item.getId()));
             status.setRollbackOnly();
         });
         assertEquals(before, cases.count());

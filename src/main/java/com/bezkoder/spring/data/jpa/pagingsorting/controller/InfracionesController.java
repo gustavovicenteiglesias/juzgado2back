@@ -1,5 +1,13 @@
 package com.bezkoder.spring.data.jpa.pagingsorting.controller;
 
+import com.bezkoder.spring.data.jpa.pagingsorting.service.AltaInfraccion;
+import java.sql.SQLException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.transaction.TransactionException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,6 +49,11 @@ import com.bezkoder.spring.data.jpa.pagingsorting.repository.InfracionesReposito
 @RequestMapping("/api")
 
 public class InfracionesController {
+    private static final Logger log = LoggerFactory.getLogger(InfracionesController.class);
+
+    @Autowired
+    AltaInfraccion alta;
+
 	@Autowired
 	InfracionesRepository infracionesRepository;
 
@@ -317,51 +330,57 @@ public class InfracionesController {
 	    }
 	  }
 	  
-	  @PostMapping("/infraciones")
-	  public ResponseEntity<Infraccione> createTutorial(@RequestBody Infraccione tutorial) {
-		  Optional<Infraccione> infraccion= infracionesRepository.findByLastCausa();
-		  int causa = Integer.parseInt(infraccion.get().getCausa())+1;
+    @PostMapping("/infraciones")
+    public ResponseEntity<Infraccione> createTutorial(@RequestBody Infraccione tutorial) {
+        Infraccione nueva = new Infraccione();
+        nueva.setActa(tutorial.getActa());
+        nueva.setFecha(tutorial.getFecha());
+        nueva.setNombre(tutorial.getNombre());
+        nueva.setDireccion(tutorial.getDireccion());
+        nueva.setCodigoPostal(tutorial.getCodigoPostal());
+        nueva.setLocalidad(tutorial.getLocalidad());
+        nueva.setProvincia(tutorial.getProvincia());
+        nueva.setDni(tutorial.getDni());
+        nueva.setDescripcion(tutorial.getDescripcion());
+        nueva.setLugar(tutorial.getLugar());
+        nueva.setVehiculo(tutorial.getVehiculo());
+        nueva.setDominio(tutorial.getDominio());
+        nueva.setAgente(tutorial.getAgente());
+        nueva.setActoResolutorio(tutorial.getActoResolutorio());
+        nueva.setFechaResolucion(tutorial.getFechaResolucion());
+        nueva.setLeyOrdenanza(tutorial.getLeyOrdenanza());
+        nueva.setArticulo(tutorial.getArticulo());
+        nueva.setInciso(tutorial.getInciso());
+        nueva.setValor(tutorial.getValor());
+        nueva.setComentario(tutorial.getComentario());
+        nueva.setIntervino(tutorial.getIntervino());
+        nueva.setNombreTitular(tutorial.getNombreTitular());
+        nueva.setDireccionTitular(tutorial.getDireccionTitular());
+        nueva.setLocalidadTitular(tutorial.getLocalidadTitular());
+        nueva.setCpTitular(tutorial.getCpTitular());
+        nueva.setProvinciaTitular(tutorial.getProvinciaTitular());
+        nueva.setDniTitular(tutorial.getDniTitular());
+        nueva.setUnidadValor(tutorial.getUnidadValor());
+        nueva.setChasis(tutorial.getChasis());
+        nueva.setMotor(tutorial.getMotor());
 
-	    try {
-	      Infraccione _tutorial = new Infraccione();
-	      _tutorial.setActa(tutorial.getActa());
-		    _tutorial.setFecha(tutorial.getFecha());
-		    _tutorial.setNombre(tutorial.getNombre());
-		    _tutorial.setDireccion(tutorial.getDireccion());
-		    _tutorial.setCodigoPostal(tutorial.getCodigoPostal());
-		    _tutorial.setLocalidad(tutorial.getLocalidad());
-		    _tutorial.setProvincia(tutorial.getProvincia());
-		    _tutorial.setDni(tutorial.getDni());
-		    _tutorial.setDescripcion(tutorial.getDescripcion());
-		    _tutorial.setLugar(tutorial.getLugar());
-		    _tutorial.setVehiculo(tutorial.getVehiculo());
-		    _tutorial.setDominio(tutorial.getDominio());
-		    _tutorial.setAgente(tutorial.getAgente());
-		    _tutorial.setActoResolutorio(tutorial.getActoResolutorio());
-		    _tutorial.setFechaResolucion(tutorial.getFechaResolucion());
-		    _tutorial.setLeyOrdenanza(tutorial.getLeyOrdenanza());
-		    _tutorial.setArticulo(tutorial.getArticulo());
-		    _tutorial.setInciso(tutorial.getInciso());
-		    _tutorial.setValor(tutorial.getValor());
-		    _tutorial.setComentario(tutorial.getComentario());
-		    _tutorial.setIntervino(tutorial.getIntervino());
-		    _tutorial.setNombreTitular(tutorial.getNombreTitular());
-		    _tutorial.setDireccionTitular(tutorial.getDireccionTitular());
-		    _tutorial.setLocalidadTitular(tutorial.getLocalidadTitular());
-		    _tutorial.setCpTitular(tutorial.getCpTitular());
-		    _tutorial.setProvinciaTitular(tutorial.getProvinciaTitular());
-		    _tutorial.setDniTitular(tutorial.getDniTitular());
-		    _tutorial.setUnidadValor(tutorial.getUnidadValor());
-		    _tutorial.setCausa(Integer.toString(causa));
-		    _tutorial.setChasis(tutorial.getChasis());
-		    _tutorial.setMotor(tutorial.getMotor());
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(alta.guardar(nueva));
+        } catch (AltaInfraccion.NumeracionAgotada ex) {
+            log.warn("alta_infraccion_denegada motivo=numeracion_agotada");
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        } catch (DataAccessException | TransactionException ex) {
+            Throwable root = NestedExceptionUtils.getMostSpecificCause(ex);
+            log.error("alta_infraccion_fallida tipo={} causa={} codigoSQL={}",
+                    ex.getClass().getSimpleName(), root.getClass().getSimpleName(),
+                    root instanceof SQLException sql ? sql.getErrorCode() : 0);
+            if (ex instanceof PessimisticLockingFailureException) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            }
+            return ResponseEntity.internalServerError().build();
+        }
+    }
 
-		    
-	      return new ResponseEntity<>(infracionesRepository.save(_tutorial), HttpStatus.CREATED);
-	    } catch (Exception e) {
-	      return ResponseEntity.internalServerError().build();
-	    }
-	  }
 	 /* @DeleteMapping("/infraciones/{id}")
 	  public ResponseEntity<HttpStatus> deleteTutorial(@PathVariable("id") Long id) {
 	    try {
